@@ -44,6 +44,20 @@ children are added — and **UI roots spawned mid-`Playing` don't render at all*
 
 Verify UI changes on the web target (the `/run-web` skill), not just natively.
 
+## Title screen (menu over a live park)
+
+The main menu is a side panel over the real ballpark: `field::MenuBackdrop` builds the menu's
+chosen park behind it (same `spawn_field`/`spawn_bowl`, tagged `GameplayEntity`; rebuilt
+`REBUILD_SETTLE_SECS` after a scene-affecting option changes) and `camera::title` flies a slow
+lap. `GamePlugin` despawns it `OnExit(MainMenu)` (before `game_start()` spawns the game's park)
+and the camera snaps back to its spawn pose, so a game can't tell (guard:
+`tests/e2e/title_screen.rs`). The field's Update systems run in `Playing` **or** `MainMenu`.
+The real app boots to a "PRESS START" card (`menu::TitleSplash`, inserted by `main.rs` only, so
+harnesses drive the menu from boot); 1/2/3 still launch from it. Titles use the embedded display
+face `ui::DisplayFont` (Bebas Neue, OFL, `present/ui/fonts/`). The menu root is near-transparent
+so it carries `KeepAliveUi`. Menu tests read row text (`"> CPU difficulty"`) and option values as
+`TextSpan`s — keep both shapes when restyling.
+
 ## Theme: data-driven colour
 
 `src/game/core/theme.rs` `Theme` owns the UI palette, per-team `PlayerTemplate`s, ball styling,

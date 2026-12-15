@@ -29,6 +29,7 @@ mod framing;
 mod rigs;
 pub mod sequence;
 mod shots;
+mod title;
 
 pub use framing::{
     aspect_safe_duel_vfov, brushes_lens, framed_height_fraction, framed_ndc_x, framed_ndc_y,
@@ -201,6 +202,13 @@ impl Plugin for CameraPlugin {
             .init_resource::<BroadcastRig>()
             .init_resource::<CameraKick>()
             .add_systems(Startup, spawn_camera)
+            // The title lap behind the menu, and the spawn pose back on the
+            // way out (see `title`).
+            .add_systems(
+                Update,
+                title::fly_title_camera.run_if(in_state(GameState::MainMenu)),
+            )
+            .add_systems(OnExit(GameState::MainMenu), title::restore_camera)
             .add_systems(
                 Update,
                 (

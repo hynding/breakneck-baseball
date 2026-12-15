@@ -53,7 +53,11 @@ fn main() {
         // ── 3-D physics via Rapier ───────────────────────────────────────────────
         .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
         // ── All game-specific systems ────────────────────────────────────────────
-        .add_plugins(GamePlugin);
+        .add_plugins(GamePlugin)
+        // Boot to the "PRESS START" title card. Inserted here, not by
+        // `GamePlugin`, for the reason `AutoplayPlugin` is below: test
+        // harnesses drive the menu straight from boot.
+        .insert_resource(breakneck_baseball::game::menu::TitleSplash::shown());
 
     // Self-driving visual runs (attract mode + Coach reports). Added HERE,
     // not in `GamePlugin`: the lib is also every test harness's plugin, and

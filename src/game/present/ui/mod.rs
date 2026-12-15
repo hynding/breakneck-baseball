@@ -334,6 +334,37 @@ pub(crate) fn set_color_if_neq(color: &mut Mut<TextColor>, want: Color) {
 
 pub struct UiPlugin;
 
+/// The display face for titles and big menu labels: Bebas Neue, a tall
+/// condensed all-caps sans (SIL Open Font License, licence text beside the
+/// file in `fonts/`). Embedded, so the web build needs no extra fetch. The
+/// default handle (Bevy's built-in mono face) stands in until it loads, and
+/// wherever the font asset store is absent (bare test harnesses).
+#[derive(Resource, Clone, Default)]
+pub struct DisplayFont(pub Handle<Font>);
+
+impl DisplayFont {
+    /// A [`TextFont`] in the display face.
+    pub fn at(&self, size: f32) -> TextFont {
+        TextFont {
+            font: self.0.clone(),
+            font_size: size,
+            ..default()
+        }
+    }
+}
+
+const DISPLAY_FONT_BYTES: &[u8] = include_bytes!("fonts/BebasNeue-Regular.ttf");
+
+fn load_display_font(fonts: Option<ResMut<Assets<Font>>>, mut display: ResMut<DisplayFont>) {
+    let Some(mut fonts) = fonts else {
+        return;
+    };
+    match Font::try_from_bytes(DISPLAY_FONT_BYTES.to_vec()) {
+        Ok(font) => display.0 = fonts.add(font),
+        Err(err) => warn!("display font failed to load, keeping the default: {err}"),
+    }
+}
+
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BannerFadeAt>()
@@ -341,6 +372,8 @@ impl Plugin for UiPlugin {
             .init_resource::<StampFadeAt>()
             .init_resource::<SpeedFadeAt>()
             .init_resource::<Curtain>()
+            .init_resource::<DisplayFont>()
+            .add_systems(Startup, load_display_font)
             .add_systems(First, fit::fit_ui_scale);
         #[cfg(target_arch = "wasm32")]
         app.add_systems(Update, keep_ui_roots_alive);

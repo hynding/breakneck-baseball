@@ -20,6 +20,7 @@ use bevy::prelude::*;
 use crate::game::GameState;
 use crate::game::theme::FieldTheme;
 
+mod backdrop;
 mod bowl;
 mod diamond;
 mod flags;
@@ -37,6 +38,7 @@ mod zone;
 /// resolves unchanged.
 pub use crate::game::rules::{BASE_DISTANCE_M as BASE_DISTANCE, HALF_DIAGONAL, PITCH_DISTANCE};
 
+pub use backdrop::{BackdropDisabled, MenuBackdrop, REBUILD_SETTLE_SECS};
 pub use bowl::{SCOREBOARD_SIZE, scoreboard_centre, stands_height_under};
 pub use diamond::foul_line_spans;
 pub use flags::WindFlag;
@@ -251,7 +253,30 @@ pub struct FieldPlugin;
 
 impl Plugin for FieldPlugin {
     fn build(&self, app: &mut App) {
+        // The park on screen: a game's, or the title backdrop behind the
+        // menu (see `backdrop`) — the scene systems run under both.
+        let scene_shown = in_state(GameState::Playing).or(in_state(GameState::MainMenu));
         app.init_resource::<surface::CleatWear>()
+            .init_resource::<backdrop::MenuBackdrop>()
+            .add_systems(OnEnter(GameState::MainMenu), backdrop::forget_backdrop)
+            .add_systems(
+                Update,
+                (
+                    backdrop::plan_backdrop,
+                    (
+                        backdrop::clear_backdrop,
+                        diamond::spawn_field,
+                        bowl::spawn_bowl,
+                        surface::reset_cleat_wear,
+                        backdrop::finish_rebuild,
+                    )
+                        .chain()
+                        .run_if(backdrop::rebuild_due),
+                    backdrop::hide_zone_on_menu,
+                )
+                    .chain()
+                    .run_if(in_state(GameState::MainMenu)),
+            )
             .add_systems(
                 crate::game::game_start(),
                 (
@@ -270,7 +295,7 @@ impl Plugin for FieldPlugin {
                     (surface::count_pitches, surface::decals_follow_budget).chain(),
                     (flags::flags_follow_budget, flags::wave_flags).chain(),
                 )
-                    .run_if(in_state(GameState::Playing)),
+                    .run_if(scene_shown),
             )
             .add_systems(
                 Update,
