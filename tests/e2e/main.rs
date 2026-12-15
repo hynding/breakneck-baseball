@@ -27,6 +27,7 @@ mod batter_runs;
 mod batting_styles;
 mod big_moments;
 mod call_beat;
+mod camera_style;
 mod camera_views;
 mod catcher_crouch;
 mod change_detection;

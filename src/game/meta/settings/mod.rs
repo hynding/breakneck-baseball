@@ -149,6 +149,47 @@ impl ReplayMode {
     }
 }
 
+/// How the broadcast camera covers a game (`camera::Shot`; the camera
+/// thread's study of The Show and Super Mega Baseball). Cycled from the
+/// settings screen's CAMERA STYLE row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CameraStyle {
+    /// The genre's common practice, and the default: the pitch is seen
+    /// from the side the lone human plays (behind the pitcher when they
+    /// pitch, behind the plate when they bat; two players share the
+    /// batting view), and a live ball is covered by one continuous high
+    /// camera behind home that pans and zooms to hold the ball, where it
+    /// is coming down, the chasing fielder and the bag a throw is going
+    /// to. It never cuts away mid-play, so screen-up stays centre field
+    /// for the steering stick.
+    #[default]
+    Standard,
+    /// The shot list this game shipped with: a cut to a single-subject
+    /// shot for each beat (ball-follow, fielder cam, runner cam, base
+    /// cam), and the strikeout, dive, crowd and pile-up shots.
+    Cinematic,
+}
+
+impl CameraStyle {
+    pub fn label(self) -> &'static str {
+        match self {
+            CameraStyle::Standard => "Standard",
+            CameraStyle::Cinematic => "Cinematic",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            CameraStyle::Standard => CameraStyle::Cinematic,
+            CameraStyle::Cinematic => CameraStyle::Standard,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        self.next()
+    }
+}
+
 /// How hard the broadcast camera jolts on contact and off the wall
 /// (`camera::CameraKick`). Reduce motion turns it off whatever this says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -455,6 +496,11 @@ pub struct Settings {
     /// Which plays get an instant replay (serde-defaulted to big plays).
     #[serde(default)]
     pub replays: ReplayMode,
+    /// How the camera covers the game (serde-defaulted to Standard, so a
+    /// store written before the option existed plays the common-practice
+    /// camera).
+    #[serde(default)]
+    pub camera_style: CameraStyle,
     /// How hard the camera jolts on contact (serde-defaulted to Full, the
     /// long-standing kick).
     #[serde(default)]
@@ -499,6 +545,7 @@ impl Default for Settings {
             fences: Default::default(),
             time_of_day: Default::default(),
             replays: ReplayMode::default(),
+            camera_style: CameraStyle::default(),
             camera_shake: CameraShake::default(),
             duel_fov: 0,
             volume: 0.7,

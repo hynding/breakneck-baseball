@@ -248,6 +248,50 @@ fn batting_zoom_frames_the_batter_and_centres_the_zone() {
     }
 }
 
+/// The pitcher cam (the Standard style's pitching view, The Show's default
+/// "Pitcher" camera): in both parks at 16:9 the batter fills about a fifth
+/// to a third of the screen height and is wholly in frame, the zone sits at
+/// the centre, and the pitcher's head is low on the screen-left side, clear
+/// of the zone but on screen.
+#[test]
+fn behind_pitcher_frames_batter_zone_and_pitcher() {
+    use crate::game::player::{BATTER_STAND_X, RIG_HEIGHT_M};
+    use crate::game::rules::{ZONE_HIGH, ZONE_LOW};
+    for id in [VariantId::Standard, VariantId::FrontYard] {
+        let f = id.field();
+        let (eye, target, vfov) = DuelView::BehindPitcher.framing(&f, DUEL_REFERENCE_ASPECT);
+        let feet = Vec3::new(BATTER_STAND_X, 0.0, 0.0);
+        let head = feet + Vec3::Y * RIG_HEIGHT_M;
+        let frac = framed_height_fraction(eye, target, vfov, feet, head);
+        assert!(
+            (0.18..=0.40).contains(&frac),
+            "{id:?}: batter fills {frac:.3} of screen height, want 0.18..=0.40"
+        );
+        for p in [feet, head] {
+            let x = framed_ndc_x(eye, target, vfov, DUEL_REFERENCE_ASPECT, p);
+            let y = framed_ndc_y(eye, target, vfov, p);
+            assert!(
+                x.abs() < 0.9 && y.abs() < 0.9,
+                "{id:?}: batter point {p} at {x:.2},{y:.2}"
+            );
+        }
+        let zone = Vec3::new(0.0, (ZONE_HIGH + ZONE_LOW) / 2.0, 0.0);
+        let zx = framed_ndc_x(eye, target, vfov, DUEL_REFERENCE_ASPECT, zone);
+        let zy = framed_ndc_y(eye, target, vfov, zone);
+        assert!(
+            zx.abs() <= 0.1 && zy.abs() <= 0.15,
+            "{id:?}: zone at {zx:.2},{zy:.2}"
+        );
+        let pitcher_head = Vec3::new(0.0, RIG_HEIGHT_M, f.pitch_distance);
+        let px = framed_ndc_x(eye, target, vfov, DUEL_REFERENCE_ASPECT, pitcher_head);
+        let py = framed_ndc_y(eye, target, vfov, pitcher_head);
+        assert!(
+            (-0.95..=-0.3).contains(&px) && (-0.98..=-0.15).contains(&py),
+            "{id:?}: pitcher's head at {px:.2},{py:.2}, want low on the left, on screen"
+        );
+    }
+}
+
 /// The lens-brush rule hides a body the eye is parked against even when it
 /// stands beside or behind the eye (invisible to the look-ahead cone), and
 /// leaves alone anyone a stride further off — the front-yard plate umpire

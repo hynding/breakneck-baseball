@@ -126,6 +126,7 @@ fn follows_runner_then_bag(log: &[Shot]) -> bool {
 #[test]
 fn extra_base_hits_cut_ball_runner_then_bag() {
     let mut app = deterministic_headless_app();
+    common::cinematic_camera(&mut app);
     app.init_resource::<Sweep>();
     app.add_systems(DriveGame, drive);
     start_game(&mut app, KeyCode::Digit2);

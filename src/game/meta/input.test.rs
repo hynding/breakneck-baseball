@@ -65,3 +65,21 @@ fn stick_steps_once_per_push_with_hysteresis() {
     assert_eq!(stick_step(IVec2::ZERO, Vec2::new(-0.8, 0.5)), -IVec2::X);
     assert_eq!(stick_step(IVec2::ZERO, Vec2::new(0.4, 0.4)), IVec2::ZERO);
 }
+
+/// Looking back at the plate, a device's left/right (and the Zone Pad's
+/// absolute cursor) flip to stay screen-relative; height and buttons never
+/// change, and an unmirrored frame passes the intent through untouched.
+#[test]
+fn the_aim_mirror_flips_only_left_and_right() {
+    let intent = TeamIntent {
+        aim: Vec2::new(0.6, -0.3),
+        action: true,
+        cursor: Some(Vec2::new(0.2, 0.8)),
+        ..default()
+    };
+    assert_eq!(AimMirror(false).apply(intent), intent);
+    let m = AimMirror(true).apply(intent);
+    assert_eq!(m.aim, Vec2::new(-0.6, -0.3));
+    assert_eq!(m.cursor, Some(Vec2::new(-0.2, 0.8)));
+    assert!(m.action);
+}
