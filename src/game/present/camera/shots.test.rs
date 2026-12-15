@@ -486,6 +486,7 @@ fn inputs(field: &FieldSpec) -> ShotInputs<'_> {
         duel_fov_nudge: 0.0,
         still: false,
         exit: None,
+        track: TrackFrame::default(),
     }
 }
 
@@ -753,6 +754,16 @@ fn mark_landing(b: &BallState, t: f32, landed_at: &mut Option<f32>) {
 /// fielder waits under the predicted landing spot for a fly, and meets a
 /// grounder 1.2 s down its path.
 fn worst_ball_ndc(field: &FieldSpec, start: BallState, aspect: f32) -> (f32, Shot) {
+    worst_ball_ndc_in(CameraStyle::Cinematic, field, start, aspect)
+}
+
+/// [`worst_ball_ndc`] under either camera style.
+fn worst_ball_ndc_in(
+    style: CameraStyle,
+    field: &FieldSpec,
+    start: BallState,
+    aspect: f32,
+) -> (f32, Shot) {
     use super::super::framing::{framed_ndc_x, framed_ndc_y};
     let dt = 1.0 / 60.0;
     let fielder_e = Entity::from_raw_u32(5).unwrap();
@@ -795,11 +806,16 @@ fn worst_ball_ndc(field: &FieldSpec, start: BallState, aspect: f32) -> (f32, Sho
         c.since_contact = t;
         c.grounder = grounder;
         c.descending_to = descending.then_some(fielder_e);
-        let next = pick_shot(&c, shot);
+        let next = pick_shot_for(style, &c, shot);
         let mut inp = inputs(field);
         inp.aspect = aspect;
         inp.ball = Some(ball);
         inp.fielder = Some(if grounder { meet } else { landing });
+        inp.track = TrackFrame {
+            airborne: !grounder && !read.landed(),
+            chaser: inp.fielder,
+            bag: None,
+        };
         let want = next.spec(&inp);
         if shot != Some(next) {
             motion.start(next.transition_from(shot), want, dt);
@@ -1331,6 +1347,152 @@ fn the_duel_fov_nudge_holds_on_narrow_screens() {
                 tighter < base,
                 "{view:?} at {aspect}: -5 gave {tighter} vs {base}"
             );
+        }
+    }
+}
+
+// ── Standard camera style ─────────────────────────────────────────────────────
+
+/// Standard keeps the walk-up, the duel and the plate hold, then holds the
+/// whole live play on the tracking camera, whatever the cinematic cues
+/// (fielder, runner, base cam) would have cut to.
+#[test]
+fn standard_tracks_the_whole_live_play() {
+    let std_pick = |c: &ShotCues, cur| pick_shot_for(CameraStyle::Standard, c, cur);
+    let mut walkup = cues(Phase::PrePitch);
+    walkup.walkup = true;
+    assert_eq!(std_pick(&walkup, None), Shot::WalkUp);
+    for phase in [Phase::PrePitch, Phase::WindUp, Phase::Pitch] {
+        let mut c = cues(phase);
+        c.view = DuelView::BehindPitcher;
+        assert_eq!(std_pick(&c, None), Shot::Duel(DuelView::BehindPitcher));
+    }
+    let mut c = cues(Phase::InPlay);
+    c.since_contact = BALL_FOLLOW_DELAY * 0.5;
+    assert_eq!(std_pick(&c, None), Shot::Duel(DuelView::BattingZoom));
+    c.since_contact = BALL_FOLLOW_DELAY + 0.01;
+    assert_eq!(std_pick(&c, None), Shot::Tracking);
+    c.grounder = true;
+    assert_eq!(std_pick(&c, None), Shot::Tracking);
+    c.descending_to = Some(Entity::from_raw_u32(7).unwrap());
+    c.runner_cam = Some(Entity::from_raw_u32(8).unwrap());
+    c.thrown_base = Some(1);
+    assert_eq!(std_pick(&c, Some(Shot::Tracking)), Shot::Tracking);
+    c.home_run = true;
+    assert_eq!(
+        std_pick(&c, None),
+        Shot::BallFollow,
+        "a homer is still followed out"
+    );
+}
+
+/// The call lands in the tracking shot; a strikeout stays on the duel view
+/// (no reaction cam); a home run and a walk-off still get the trot orbit;
+/// the big-moment sequence shots never play.
+#[test]
+fn standard_results_stay_in_the_play() {
+    let std_pick = |c: &ShotCues, cur| pick_shot_for(CameraStyle::Standard, c, cur);
+    let mut c = cues(Phase::Result);
+    c.sequence = Some(Shot::CrowdCam);
+    assert_eq!(std_pick(&c, Some(Shot::Tracking)), Shot::Tracking);
+    c.strikeout = true;
+    c.pitch_gloved = true;
+    assert_eq!(
+        std_pick(&c, Some(Shot::Duel(DuelView::BattingZoom))),
+        Shot::Duel(DuelView::BattingZoom)
+    );
+    let mut hr = cues(Phase::Result);
+    hr.home_run = true;
+    hr.sequence = Some(Shot::CrowdCam);
+    assert_eq!(std_pick(&hr, Some(Shot::BallFollow)), Shot::TrotOrbit);
+    let mut walk_off = cues(Phase::Result);
+    walk_off.walk_off = true;
+    walk_off.sequence = Some(Shot::PileUp);
+    assert_eq!(std_pick(&walk_off, Some(Shot::Tracking)), Shot::TrotOrbit);
+    // A pickoff or the catcher's throw is tracked too, not cut to the bag.
+    let mut pickoff = cues(Phase::PrePitch);
+    pickoff.duel_throw_base = Some(0);
+    assert_eq!(std_pick(&pickoff, None), Shot::Tracking);
+}
+
+/// Standard's tracking camera keeps the ball in the middle 80% of the frame
+/// for the same batted balls the cinematic shot list is held to.
+#[test]
+fn standard_keeps_the_ball_in_the_middle_of_the_frame() {
+    let field = VariantId::Standard.field();
+    let hits = [
+        ("pop-up", launch(72.0, 5.0, 30.0)),
+        ("liner", launch(14.0, -10.0, 38.0)),
+        ("deep fly", launch(30.0, 15.0, 40.0)),
+        ("gapper", launch(22.0, -28.0, 39.0)),
+        ("grounder, 3B hole", launch(-6.0, 30.0, 36.0)),
+        ("grounder, 1B hole", launch(-6.0, -30.0, 36.0)),
+    ];
+    for (aspect, field) in [
+        (16.0 / 9.0, field.clone()),
+        (4.0 / 3.0, field),
+        (16.0 / 9.0, VariantId::FrontYard.field()),
+    ] {
+        for (name, ball) in hits {
+            let (worst, shot) = worst_ball_ndc_in(CameraStyle::Standard, &field, ball, aspect);
+            assert!(
+                worst <= LEAD_MARGIN + 0.02,
+                "{name} at {aspect:.2}: ball at |NDC| {worst:.2} in {shot:?}"
+            );
+        }
+    }
+}
+
+/// The tracking camera always stands behind the plate and looks out toward
+/// the outfield, so screen-up is centre field for the steering stick, and
+/// it frames the chaser and the thrown-to bag along with the ball.
+#[test]
+fn the_tracking_camera_looks_out_from_home_and_frames_the_play() {
+    let dt = 1.0 / 60.0;
+    for field in [VariantId::Standard.field(), VariantId::FrontYard.field()] {
+        for start in [
+            launch(30.0, 15.0, 40.0),
+            launch(22.0, -28.0, 39.0),
+            launch(-6.0, 30.0, 36.0),
+            launch(72.0, 5.0, 30.0),
+        ] {
+            let mut ball = start;
+            for _ in 0..150 {
+                fly_step(&mut ball, dt);
+                let chaser = Vec3::new(ball.pos.x * 0.8, 0.0, ball.pos.z * 0.9 + 5.0);
+                let bag = field.base_positions[1];
+                let frame = TrackFrame {
+                    airborne: ball.pos.y > 0.0,
+                    chaser: Some(chaser),
+                    bag: Some(bag),
+                };
+                let (eye, target, fov) =
+                    tracking_cam(&field, ball, frame, Vec3::ZERO, DUEL_REFERENCE_ASPECT);
+                assert!(eye.z < 0.0, "the eye stays behind the plate: {eye}");
+                assert!(
+                    target.z > eye.z,
+                    "it looks out at the field: {eye} -> {target}"
+                );
+                // Below its cap the lens holds every subject in the middle
+                // 80%; at the cap (a pop-up over a far bag) the ball still
+                // stays in frame.
+                let capped = fov >= MAX_LEAD_FOV - 1e-3;
+                let subjects: &[Vec3] = if capped {
+                    &[ball.pos]
+                } else {
+                    &[ball.pos, chaser + Vec3::Y, bag + Vec3::Y * 0.5]
+                };
+                let limit = if capped { 1.0 } else { LEAD_MARGIN + 0.02 };
+                for &p in subjects {
+                    let x = framed_ndc_x(eye, target, fov, DUEL_REFERENCE_ASPECT, p);
+                    let y = framed_ndc_y(eye, target, fov, p);
+                    assert!(
+                        x.abs() <= limit && y.abs() <= limit,
+                        "{p} off frame at {x:.2},{y:.2} (fov {:.0})",
+                        fov.to_degrees()
+                    );
+                }
+            }
         }
     }
 }

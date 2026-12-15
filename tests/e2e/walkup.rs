@@ -213,6 +213,7 @@ fn strike_out(app: &mut App) {
 #[test]
 fn a_new_batter_walks_up_and_the_hold_ends_by_timer_or_by_press() {
     let mut app = headless_app();
+    common::cinematic_camera(&mut app);
     app.init_resource::<Dismiss>();
     app.add_systems(DriveGame, drive);
     start_game(&mut app, KeyCode::Digit2);
@@ -295,6 +296,7 @@ fn a_new_batter_walks_up_and_the_hold_ends_by_timer_or_by_press() {
 fn the_walk_up_ends_with_fidgets_enabled() {
     use breakneck_baseball::game::animation::FidgetsDisabled;
     let mut app = headless_app();
+    common::cinematic_camera(&mut app);
     app.init_resource::<Dismiss>();
     app.add_systems(DriveGame, drive);
     start_game(&mut app, KeyCode::Digit2);

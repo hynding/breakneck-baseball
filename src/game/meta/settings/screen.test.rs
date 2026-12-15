@@ -41,6 +41,7 @@ fn row_consts_agree_with_their_labels() {
         (ROW_TRAIL, "PITCH TRAIL"),
         (ROW_TRAIL_COLOR, "TRAIL COLOR"),
         (ROW_REDUCE_MOTION, "REDUCE MOTION"),
+        (ROW_CAMERA_STYLE, "CAMERA STYLE"),
         (ROW_SHAKE, "CAMERA SHAKE"),
         (ROW_DUEL_FOV, "DUEL VIEW FOV"),
         (ROW_REPLAYS, "REPLAYS"),
@@ -146,9 +147,36 @@ fn edit_settings_cycles_style_and_clamps_volume() {
 
 #[test]
 fn camera_rows_cycle_both_ways() {
-    use crate::game::settings::{CameraShake, ReplayMode};
+    use crate::game::settings::{CameraShake, CameraStyle, ReplayMode};
     let mut settings = Settings::default();
     let mut open = SettingsOpen(true);
+    assert_eq!(
+        settings.camera_style,
+        CameraStyle::Standard,
+        "common practice is the default"
+    );
+    cycle_row(
+        ROW_CAMERA_STYLE,
+        true,
+        false,
+        false,
+        &mut settings,
+        &mut open,
+    );
+    assert_eq!(settings.camera_style, CameraStyle::Cinematic);
+    cycle_row(
+        ROW_CAMERA_STYLE,
+        false,
+        false,
+        false,
+        &mut settings,
+        &mut open,
+    );
+    assert_eq!(
+        settings.camera_style,
+        CameraStyle::Standard,
+        "two styles wrap"
+    );
     cycle_row(ROW_SHAKE, true, false, false, &mut settings, &mut open);
     assert_eq!(settings.camera_shake, CameraShake::Off, "Full wraps to Off");
     cycle_row(ROW_SHAKE, false, false, false, &mut settings, &mut open);

@@ -101,15 +101,16 @@ const ROW_TOUCH: usize = 2;
 const ROW_TRAIL: usize = 3;
 const ROW_TRAIL_COLOR: usize = 4;
 const ROW_REDUCE_MOTION: usize = 5;
-const ROW_SHAKE: usize = 6;
-const ROW_DUEL_FOV: usize = 7;
-const ROW_REPLAYS: usize = 8;
-const ROW_STRIKE_ZONE: usize = 9;
-const ROW_GRAPHICS: usize = 10;
-const ROW_VOLUME: usize = 11;
+const ROW_CAMERA_STYLE: usize = 6;
+const ROW_SHAKE: usize = 7;
+const ROW_DUEL_FOV: usize = 8;
+const ROW_REPLAYS: usize = 9;
+const ROW_STRIKE_ZONE: usize = 10;
+const ROW_GRAPHICS: usize = 11;
+const ROW_VOLUME: usize = 12;
 /// The CLOSE pseudo-row (tap / Left / Right closes the screen — the touch
 /// equivalent of Esc). Keep it last; keep the array below in index order.
-const ROW_CLOSE: usize = 12;
+const ROW_CLOSE: usize = 13;
 
 const ROW_LABELS: [&str; ROW_CLOSE + 1] = [
     "P1 BATTING STYLE",
@@ -118,6 +119,7 @@ const ROW_LABELS: [&str; ROW_CLOSE + 1] = [
     "PITCH TRAIL",
     "TRAIL COLOR",
     "REDUCE MOTION",
+    "CAMERA STYLE",
     "CAMERA SHAKE",
     "DUEL VIEW FOV",
     "REPLAYS",
@@ -369,6 +371,7 @@ pub(super) fn paint_settings_screen(
             ROW_TRAIL => settings.pitch_trail.label().to_string(),
             ROW_TRAIL_COLOR => settings.trail_color.label().to_string(),
             ROW_REDUCE_MOTION => on_off(settings.reduce_motion).to_string(),
+            ROW_CAMERA_STYLE => settings.camera_style.label().to_string(),
             ROW_SHAKE if settings.reduce_motion => "Off (reduce motion)".to_string(),
             ROW_SHAKE => settings.camera_shake.label().to_string(),
             ROW_DUEL_FOV => match settings.duel_fov {
@@ -489,6 +492,10 @@ fn cycle_row(
         ROW_REDUCE_MOTION => settings.reduce_motion = !settings.reduce_motion,
         // Reduce motion stills the camera whatever the shake row says, and
         // the row shows that: cycling the hidden value would look dead.
+        ROW_CAMERA_STYLE => {
+            let c = settings.camera_style;
+            settings.camera_style = if right { c.next() } else { c.prev() };
+        }
         ROW_SHAKE if settings.reduce_motion => {}
         ROW_SHAKE => {
             let s = settings.camera_shake;

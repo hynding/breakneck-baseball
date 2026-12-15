@@ -500,16 +500,20 @@ impl VariantId {
                 // batter-height contract intact.
                 duel_eye: Vec3::new(-0.4, 1.4, -1.15),
                 duel_target: Vec3::new(0.0, 0.2, 4.0),
-                // Behind and above the mound (rubber at z=`pitch_distance`),
-                // looking back at the batter's box — the reference
-                // pitcher-cam shot. 3 m of standoff behind the rubber keeps
-                // the pitcher's own rig out of the near clip; at that
-                // distance the catcher (z=-1.5) and plate umpire (z=-3.0)
-                // are ~21-23 m from the eye, far outside the near-eye
-                // occlusion cone (`OCCLUSION_NEAR`), so they stay visible —
-                // exactly what the reference shot wants.
-                behind_pitcher_eye: Vec3::new(0.0, 2.2, PITCH_DISTANCE + 3.0),
-                behind_pitcher_target: Vec3::new(0.3, 1.0, 0.0),
+                // The pitcher cam (the Standard camera style's pitching
+                // view): over the pitcher's shoulder, 5 m behind and 1 m
+                // beside the rubber (z=`pitch_distance`) and above his
+                // head, aimed at the middle of the zone through a long lens
+                // (`BEHIND_PITCHER_FOV`) — The Show's default "Pitcher"
+                // camera. The pitcher's head and shoulders sit low on the
+                // screen-left side, clear of the zone, and the batter fills
+                // about a fifth of the screen height (pinned by
+                // `framing::tests::behind_pitcher_frames_batter_zone_and_pitcher`).
+                // The catcher (z=-1.5) and plate umpire (z=-3.0) are ~23 m
+                // from the eye, far outside the near-eye occlusion cone
+                // (`OCCLUSION_NEAR`), so they stay visible.
+                behind_pitcher_eye: Vec3::new(1.0, 2.9, PITCH_DISTANCE + 5.0),
+                behind_pitcher_target: Vec3::new(0.0, 0.5, 0.0),
                 // The default duel view (TODO 100): the reference batting
                 // shot — 2 m behind the plate at the batter's chest height,
                 // a small step toward his box, looking down the pipe with
@@ -568,12 +572,13 @@ impl VariantId {
                 // the batter-height contract.
                 duel_eye: Vec3::new(-0.35, 1.3, -1.2),
                 duel_target: Vec3::new(0.0, 0.3, 4.0),
-                // Same reasoning as Standard's `behind_pitcher_eye`, scaled
-                // to the shorter lawn pitch distance: 3 m behind the rubber
-                // clears the pitcher's own rig, and puts the sole umpire
-                // (z=-2.2) well outside the near-eye occlusion cone.
-                behind_pitcher_eye: Vec3::new(0.0, 2.0, 10.0 + 3.0),
-                behind_pitcher_target: Vec3::new(0.3, 0.9, 0.0),
+                // Standard's pitcher cam over the shorter lawn pitch
+                // distance: the same over-the-shoulder offset from the
+                // rubber, so the pitcher frames the same; the batter, nearer,
+                // reads a little larger. The sole umpire (z=-2.2) stays well
+                // outside the near-eye occlusion cone.
+                behind_pitcher_eye: Vec3::new(1.0, 2.9, 10.0 + 5.0),
+                behind_pitcher_target: Vec3::new(0.0, 0.5, 0.0),
                 // Same composition contract as Standard's `batting_zoom_eye`
                 // (the camera test is the arbiter) and the same eye: the
                 // batter's geometry is identical in both parks. The lone

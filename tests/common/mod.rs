@@ -396,3 +396,13 @@ pub fn run_until(
     }
     None
 }
+
+/// Pins the Cinematic camera style (the cut-based shot list: fielder,
+/// runner, base and reaction cams, big-moment sequences), for the suites
+/// that pin those shots; the default is Standard.
+#[allow(dead_code)]
+pub fn cinematic_camera(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<breakneck_baseball::game::settings::Settings>()
+        .camera_style = breakneck_baseball::game::settings::CameraStyle::Cinematic;
+}

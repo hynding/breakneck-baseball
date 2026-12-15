@@ -67,6 +67,30 @@ impl TeamIntent {
     }
 }
 
+/// Whether the screen is looking back at home plate this frame (the
+/// behind-the-pitcher duel view), so a human's left/right must be
+/// mirrored to stay screen-relative. Every aim channel maps screen-right
+/// to world −x (`rules::aim_to_world_x`), which is screen-right only from
+/// the plate side; from the pitcher's side it is screen-left. Written by
+/// `game::camera` (a presentation fact); read by [`gather_intents`], which
+/// flips only *device* input — the CPU and the Director's scripts write
+/// world-convention aims and are never touched.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AimMirror(pub bool);
+
+impl AimMirror {
+    /// `intent` as the world-convention aim the gameplay systems read.
+    pub fn apply(self, mut intent: TeamIntent) -> TeamIntent {
+        if self.0 {
+            intent.aim.x = -intent.aim.x;
+            if let Some(c) = intent.cursor.as_mut() {
+                c.x = -c.x;
+            }
+        }
+        intent
+    }
+}
+
 /// This frame's normalized touch contribution — a [`TeamIntent`] (the same
 /// channels every device produces; a new channel added there reaches touch
 /// automatically), written by `touch::read_touch` and merged into the
@@ -238,6 +262,7 @@ impl Plugin for InputPlugin {
             // touch module is its writer.
             .init_resource::<TouchIntent>()
             .init_resource::<ActiveDevice>()
+            .init_resource::<AimMirror>()
             // Rebuild intents early each frame so all gameplay systems see them.
             .add_systems(PreUpdate, gather_intents)
             // In `Update`, not `PreUpdate`: synthetic presses (the Director's
@@ -272,6 +297,7 @@ pub(crate) fn gather_intents(
     keyboard: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
     touch: Res<TouchIntent>,
+    mirror: Res<AimMirror>,
     mut intents: ResMut<Intents>,
 ) {
     let touch_team = controllers.touch_team;
@@ -300,7 +326,7 @@ pub(crate) fn gather_intents(
         if let Some(pad_intent) = pad_intent {
             intent.overlay(&pad_intent);
         }
-        *intents.get_mut(team) = intent;
+        *intents.get_mut(team) = mirror.apply(intent);
     }
 }
 

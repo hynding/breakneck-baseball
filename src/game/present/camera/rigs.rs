@@ -22,7 +22,8 @@ use super::framing::{LENS_BRUSH_RADIUS, OCCLUSION_NEAR, OCCLUSION_RADIUS, brushe
 use super::sequence::sequence_shot;
 use super::shots::{
     BallState, FIELDER_CAM_MIN_HEIGHT, PlayRead, RUNNER_CAM_MIN_START_SECS, RigMotion, RunnerFrame,
-    Shot, ShotCues, ShotInputs, pick_runner_subject, pick_shot, runner_cam_wanted, throw_secs_left,
+    Shot, ShotCues, ShotInputs, TrackFrame, pick_runner_subject, pick_shot_for, runner_cam_wanted,
+    throw_secs_left,
 };
 use super::{
     BALL_FOLLOW_DELAY, BROADCAST_EYE, BROADCAST_FOV, BROADCAST_HOME_TARGET, CameraMode,
@@ -442,7 +443,8 @@ pub(super) fn broadcast_camera(
             .filter(|_| play.phase == Phase::Result)
             .and_then(|m| sequence_shot(m, cue.since_call(now))),
     };
-    let shot = pick_shot(&cues, rig.shot);
+    let style = super::camera_style(settings.as_deref());
+    let shot = pick_shot_for(style, &cues, rig.shot);
 
     let start = *trot_start.get_or_insert(now);
     let inputs = ShotInputs {
@@ -477,6 +479,19 @@ pub(super) fn broadcast_camera(
         duel_fov_nudge: f32::from(settings.as_ref().map_or(0, |s| s.duel_fov)).to_radians(),
         still: settings.as_ref().is_some_and(|s| s.reduce_motion),
         exit: cue.exit,
+        track: TrackFrame {
+            airborne: !grounder && !landed,
+            chaser: active
+                .chaser()
+                .and_then(|f| rigs.get(f).ok())
+                .map(|tf| tf.translation),
+            // The bag itself, not the runner cam's gated cue: this shot has
+            // no runner cam to wait for.
+            bag: rig
+                .thrown_base
+                .or(play.duel_throw().map(|t| t.target))
+                .map(bag_at),
+        },
     };
     let want = shot.spec(&inputs);
 
