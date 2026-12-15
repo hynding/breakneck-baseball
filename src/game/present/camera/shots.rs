@@ -582,7 +582,7 @@ pub(super) fn motion_safe(kind: Transition, reduce_motion: bool) -> Transition {
 }
 
 /// The narrowest and widest a nudged duel lens may get (radians).
-const DUEL_FOV_MIN: f32 = 20.0_f32.to_radians();
+const DUEL_FOV_MIN: f32 = 12.0_f32.to_radians();
 const DUEL_FOV_MAX: f32 = 90.0_f32.to_radians();
 
 /// A duel view's lens with the player's nudge added, kept to a sane range.

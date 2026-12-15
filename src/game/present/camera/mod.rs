@@ -127,10 +127,12 @@ impl DuelView {
                 field.duel_target,
                 aspect_safe_duel_vfov(n(DUEL_FOV), aspect),
             ),
+            // Aspect-corrected like the batting view: on a narrow screen
+            // the long lens widens rather than crop the batter and zone.
             DuelView::BehindPitcher => (
                 field.behind_pitcher_eye,
                 field.behind_pitcher_target,
-                n(BEHIND_PITCHER_FOV),
+                aspect_safe_duel_vfov(n(BEHIND_PITCHER_FOV), aspect),
             ),
             // The same aspect correction as the catcher POV: this is the
             // tight default shot now, and a narrow viewport must widen
@@ -256,10 +258,11 @@ const DUEL_FOV: f32 = 80.0_f32.to_radians();
 /// widen the vertical FOV to compensate, wider ones are left alone.
 const DUEL_REFERENCE_ASPECT: f32 = 16.0 / 9.0;
 
-/// Vertical FOV for the behind-pitcher view: a long, narrow "pitcher cam"
-/// shot from well behind the mound, so a tighter lens than the broadcast
-/// framing keeps the batter readable at that distance.
-const BEHIND_PITCHER_FOV: f32 = 40.0_f32.to_radians();
+/// Vertical FOV for the behind-pitcher view: the long lens of a broadcast
+/// pitcher cam. From 23 m back it brings the batter up to about a fifth of
+/// the screen height (40° left him an eighth, the pitcher's back filling
+/// the frame), with the zone at centre and the pitcher's shoulder low left.
+const BEHIND_PITCHER_FOV: f32 = 20.0_f32.to_radians();
 
 /// Vertical FOV for the default batting view: 2 m behind the plate a 60°
 /// lens puts the whole batter in frame at ~80% of the screen height while
