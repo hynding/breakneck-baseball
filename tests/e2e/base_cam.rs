@@ -73,6 +73,7 @@ fn phase(app: &App) -> Phase {
 #[test]
 fn a_grounder_cuts_to_the_ball_then_the_base_cam_and_holds_the_call_there() {
     let mut app = headless_app();
+    common::cinematic_camera(&mut app);
     app.add_systems(DriveGame, drive);
     start_game(&mut app, KeyCode::Digit2);
 
@@ -202,6 +203,7 @@ fn drive_fly(
 #[test]
 fn a_fly_ball_takes_the_fielder_cam_on_the_way_down() {
     let mut app = headless_app();
+    common::cinematic_camera(&mut app);
     app.add_systems(DriveGame, drive_fly);
     start_game(&mut app, KeyCode::Digit2);
     // Keep the dead-on fly in the park: at the shipped exit multipliers it

@@ -10,6 +10,13 @@
 //! - **Orbit**: the free stadium camera (WASD / arrows to orbit, Q/E or wheel to
 //!   zoom, R to reset) for looking around.
 //!
+//! How the broadcast mode covers a game is the player's CAMERA STYLE
+//! (`settings::CameraStyle`). **Standard** (the default) is the genre's
+//! common practice: the pitch from the lone human's side (behind the
+//! pitcher when they pitch, [`DuelViewChoice`]), then one continuous high
+//! camera behind home for the whole live play ([`Shot::Tracking`]).
+//! **Cinematic** is the cut-based shot list described above.
+//!
 //! While broadcast holds the duel (pitch/swing) framing, **V** cycles through
 //! four [`DuelView`]s (the default batting view from behind the box, the
 //! catcher POV, behind-the-pitcher, and the elevated broadcast plate shot).
@@ -22,8 +29,10 @@
 
 use bevy::prelude::*;
 
-use crate::game::GameState;
+use crate::game::input::{AimMirror, Controllers, InputSource};
+use crate::game::settings::{CameraStyle, Settings};
 use crate::game::variant::FieldSpec;
+use crate::game::{GameState, ScoreBoard};
 
 mod framing;
 mod rigs;
@@ -140,10 +149,79 @@ impl DuelView {
     }
 }
 
-fn toggle_duel_view(keyboard: Res<ButtonInput<KeyCode>>, mut view: ResMut<DuelView>) {
-    if keyboard.just_pressed(KeyCode::KeyV) {
-        *view = view.next();
+/// The duel view the player picked for each side of the ball. **V**
+/// cycles the one in use, and [`DuelView`] is set from it every frame.
+/// Under the Standard camera style a lone human who is pitching sees the
+/// `pitching` pick (behind the pitcher by default, The Show's default
+/// pitching camera and Super Mega Baseball's); everyone else, and every
+/// at-bat under Cinematic, sees `batting`. Two humans share the batting
+/// view, as both reference games do on one screen: the hitter has to read
+/// the pitch, and the pitcher can aim from it.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DuelViewChoice {
+    pub batting: DuelView,
+    pub pitching: DuelView,
+}
+
+impl Default for DuelViewChoice {
+    fn default() -> Self {
+        Self {
+            batting: DuelView::default(),
+            pitching: DuelView::BehindPitcher,
+        }
     }
+}
+
+/// Whether the duel is seen from the pitching side: Standard style, and the
+/// only human on the field is the one in the field.
+pub fn pitching_side(style: CameraStyle, fielding: InputSource, batting: InputSource) -> bool {
+    style == CameraStyle::Standard && fielding != InputSource::Cpu && batting == InputSource::Cpu
+}
+
+fn camera_style(settings: Option<&Settings>) -> CameraStyle {
+    settings.map_or_else(CameraStyle::default, |s| s.camera_style)
+}
+
+/// Sets [`DuelView`] from the side of the ball the player is on, and lets
+/// **V** cycle that side's pick.
+fn toggle_duel_view(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    settings: Option<Res<Settings>>,
+    controllers: Res<Controllers>,
+    score: Res<ScoreBoard>,
+    mut choice: ResMut<DuelViewChoice>,
+    mut view: ResMut<DuelView>,
+) {
+    let pitching = pitching_side(
+        camera_style(settings.as_deref()),
+        controllers.source(score.fielding_team()),
+        controllers.source(score.batting_team()),
+    );
+    let pick = if pitching {
+        &mut choice.pitching
+    } else {
+        &mut choice.batting
+    };
+    if keyboard.just_pressed(KeyCode::KeyV) {
+        *pick = pick.next();
+    }
+    let want = *pick;
+    view.set_if_neq(want);
+}
+
+/// Mirrors device left/right while the lens looks back at the plate (see
+/// [`AimMirror`]): in the behind-pitcher duel view, screen-right is world
+/// +x, the opposite of every other shot.
+fn mirror_aim(
+    state: Res<State<GameState>>,
+    mode: Res<CameraMode>,
+    rig: Res<BroadcastRig>,
+    mut mirror: ResMut<AimMirror>,
+) {
+    let looking_home = matches!(state.get(), GameState::Playing | GameState::Paused)
+        && *mode == CameraMode::Broadcast
+        && rig.shot() == Some(Shot::Duel(DuelView::BehindPitcher));
+    mirror.set_if_neq(AimMirror(looking_home));
 }
 
 /// Fallback broadcast framing used before a field is chosen (initial camera
@@ -198,6 +276,7 @@ impl Plugin for CameraPlugin {
         app.init_resource::<OrbitState>()
             .init_resource::<CameraMode>()
             .init_resource::<DuelView>()
+            .init_resource::<DuelViewChoice>()
             .init_resource::<BroadcastRig>()
             .init_resource::<CameraKick>()
             .add_systems(Startup, spawn_camera)
@@ -205,18 +284,21 @@ impl Plugin for CameraPlugin {
                 Update,
                 (
                     toggle_camera_mode,
-                    toggle_duel_view,
+                    // After hotplug rewrites who controls which team.
+                    toggle_duel_view.after(crate::game::GameplayOrder::Input),
                     // Kick impulses honour reduce-motion; decay still runs so
                     // any residue drains if the setting flips mid-kick.
                     (kick_on_hit, kick_on_wall_bang).run_if(crate::game::juice::motion_enabled),
                     decay_kick,
-                    hide_occluders,
+                    hide_occluders.after(toggle_duel_view),
                 )
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(
                 Update,
                 broadcast_camera
+                    // The duel view for this side of the ball is settled.
+                    .after(toggle_duel_view)
                     // After the runners and rigs: on the frame a call is
                     // decided the runners are re-pathed, and the runner cam
                     // picks its subject from those paths and this frame's
@@ -228,6 +310,9 @@ impl Plugin for CameraPlugin {
                     .run_if(in_state(GameState::Playing))
                     .run_if(is_broadcast),
             )
+            // Every frame, in or out of a game: the mirror must drop the
+            // moment play ends, not linger into the next game's first pitch.
+            .add_systems(Update, mirror_aim.after(broadcast_camera))
             .add_systems(
                 Update,
                 (orbit_camera, zoom_camera)

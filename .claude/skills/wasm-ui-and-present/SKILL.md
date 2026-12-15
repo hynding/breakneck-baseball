@@ -53,6 +53,15 @@ sky/`ClearColor`, and `PlayerModelId`; cycled on the menu with T. UI reads `Res<
 
 ## Cameras
 
+**Camera style** (`settings::CameraStyle`, the CAMERA STYLE row): **Standard** is the default —
+the genre's common practice. A lone human who is pitching sees the duel from behind the pitcher
+(`camera::DuelViewChoice` holds a batting and a pitching pick; **V** cycles the one in use; two
+humans share the batting view), and every live play after the 0.25 s plate hold is one
+`Shot::Tracking` camera behind home (`shots::tracking_cam`), never a cut. Looking back at the plate
+mirrors screen-left/right, so the camera sets `input::AimMirror` and `gather_intents` flips human
+devices only. **Cinematic** is everything described below; e2e suites that pin cinematic shots call
+`common::cinematic_camera` first (`tests/e2e/camera_style.rs` pins Standard).
+
 Default duel view is the batting view (`DuelView::BattingZoom`, `FieldSpec::batting_zoom_eye`:
 2 m behind the plate, whole batter screen-left, zone at centre — the reference composition in
 `docs/agent/SMB3-REFERENCE-NOTES.md`, pinned by a framing test); **V** cycles four `DuelView`

@@ -4,7 +4,9 @@
 mod common;
 
 use bevy::input::keyboard::KeyCode;
-use breakneck_baseball::game::settings::{BattingStyle, CameraShake, Settings, SettingsOpen};
+use breakneck_baseball::game::settings::{
+    BattingStyle, CameraShake, CameraStyle, Settings, SettingsOpen,
+};
 
 #[test]
 fn settings_edit_persists_and_game_starts() {
@@ -41,11 +43,14 @@ fn settings_edit_persists_and_game_starts() {
     let on_disk: Settings = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(on_disk.batting_style[0], BattingStyle::SwingMeter);
 
-    // Down to CAMERA SHAKE (row 6): Right steps Full -> Off. Down to DUEL
-    // VIEW FOV: Right nudges it to +5 degrees. Both persist.
+    // Down to CAMERA STYLE (row 6): Right steps Standard -> Cinematic.
+    // Down to CAMERA SHAKE: Right steps Full -> Off. Down to DUEL VIEW
+    // FOV: Right nudges it to +5 degrees. All persist.
     for _ in 0..6 {
         common::tap_key(&mut app, KeyCode::ArrowDown);
     }
+    common::tap_key(&mut app, KeyCode::ArrowRight);
+    common::tap_key(&mut app, KeyCode::ArrowDown);
     common::tap_key(&mut app, KeyCode::ArrowRight);
     common::tap_key(&mut app, KeyCode::ArrowDown);
     common::tap_key(&mut app, KeyCode::ArrowRight);
@@ -53,9 +58,11 @@ fn settings_edit_persists_and_game_starts() {
         app.update();
     }
     let s = app.world().resource::<Settings>();
+    assert_eq!(s.camera_style, CameraStyle::Cinematic);
     assert_eq!(s.camera_shake, CameraShake::Off);
     assert_eq!(s.duel_fov, 5);
     let on_disk: Settings = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(on_disk.camera_style, CameraStyle::Cinematic);
     assert_eq!(on_disk.camera_shake, CameraShake::Off);
     assert_eq!(on_disk.duel_fov, 5);
 

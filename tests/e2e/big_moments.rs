@@ -102,6 +102,7 @@ fn pin_classic_contact_windows(app: &mut App) {
 
 fn app_with(script: Script) -> App {
     let mut app = headless_app();
+    common::cinematic_camera(&mut app);
     app.insert_resource(script);
     app.add_systems(DriveGame, drive);
     start_game(&mut app, KeyCode::Digit2);
@@ -191,6 +192,7 @@ fn a_press_skips_the_sequence_and_its_replay() {
 #[test]
 fn a_walk_off_holds_the_pile_up() {
     let mut app = headless_app();
+    common::cinematic_camera(&mut app);
     app.insert_resource(Script {
         // To right-centre, short of the wall: the ball falls in.
         aim: Some(Vec2::new(0.5, 0.3)),

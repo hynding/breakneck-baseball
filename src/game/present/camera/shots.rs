@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use crate::game::ball::{BALL_DRAG_FACTOR, MAGNUS_FACTOR};
 use crate::game::flow::Phase;
 use crate::game::rules;
+use crate::game::settings::CameraStyle;
 use crate::game::variant::FieldSpec;
 
 use super::framing::{TROT_ORBIT_RATE, fit_vfov, trot_orbit_eye};
@@ -64,6 +65,13 @@ pub enum Shot {
     /// A walk-off: low at the plate from the third-base side, the winning
     /// run scoring into the waiting team.
     PileUp,
+    /// The Standard style's whole live play (`settings::CameraStyle`): one
+    /// high camera behind home that pans, rises and zooms to hold the ball,
+    /// where it is coming down, the chasing fielder and the bag a throw is
+    /// going to ([`tracking_cam`]). It never cuts away while the ball is
+    /// live, and it always looks out from the plate, so screen-up stays
+    /// centre field for the steering stick (`fielding::steer_chaser`).
+    Tracking,
     /// Between half-innings, the first walk-up of the new half opens on
     /// the park: the scoreboard and its line score in a stadium, a high
     /// wide look over the yard elsewhere ([`half_inning_cam`]). Behind the
@@ -158,6 +166,40 @@ pub(super) fn pick_shot(cues: &ShotCues, current: Option<Shot>) -> Shot {
         {
             cues.thrown_base.map_or(Shot::BallFollow, Shot::BaseCam)
         }
+        Phase::Result => current.unwrap_or(Shot::Duel(cues.view)),
+    }
+}
+
+/// [`pick_shot`] for the player's camera style: Cinematic is the shot list
+/// above, Standard is [`pick_standard_shot`].
+pub(super) fn pick_shot_for(style: CameraStyle, cues: &ShotCues, current: Option<Shot>) -> Shot {
+    match style {
+        CameraStyle::Cinematic => pick_shot(cues, current),
+        CameraStyle::Standard => pick_standard_shot(cues, current),
+    }
+}
+
+/// The Standard style's shot list, the genre's common practice (The Show's
+/// default views, Super Mega Baseball's, and the TV broadcast both copy):
+/// the walk-up and the duel as Cinematic has them; the same quick cut off
+/// the plate at contact; then [`Shot::Tracking`] for the whole live play,
+/// a running-game throw included, and the call announced in it. A home run
+/// still follows the ball out and orbits the trot. There is no fielder,
+/// runner or base cam, and none of the strikeout, dive, crowd or pile-up
+/// shots: a strikeout stays on the duel view.
+pub(super) fn pick_standard_shot(cues: &ShotCues, current: Option<Shot>) -> Shot {
+    if cues.duel_throw_base.is_some() {
+        return Shot::Tracking;
+    }
+    match cues.phase {
+        Phase::PrePitch if cues.walkup && cues.cutaway => Shot::HalfInning,
+        Phase::PrePitch if cues.walkup => Shot::WalkUp,
+        Phase::PrePitch | Phase::WindUp | Phase::Pitch => Shot::Duel(cues.view),
+        Phase::InPlay if cues.since_contact < BALL_FOLLOW_DELAY => Shot::Duel(cues.view),
+        Phase::InPlay if cues.home_run => Shot::BallFollow,
+        Phase::InPlay => Shot::Tracking,
+        Phase::Result if cues.home_run || cues.walk_off => Shot::TrotOrbit,
+        Phase::Result if cues.strikeout || cues.pitch_gloved => Shot::Duel(cues.view),
         Phase::Result => current.unwrap_or(Shot::Duel(cues.view)),
     }
 }
@@ -411,6 +453,19 @@ pub(super) struct ShotInputs<'a> {
     pub still: bool,
     /// Where a home run left the park (the crowd shot looks there).
     pub exit: Option<Vec3>,
+    /// What the Standard tracking camera holds besides the ball.
+    pub track: TrackFrame,
+}
+
+/// What [`Shot::Tracking`] keeps in frame besides the ball.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct TrackFrame {
+    /// The ball is in the air and not yet down: frame where it lands.
+    pub airborne: bool,
+    /// The fielder going for it.
+    pub chaser: Option<Vec3>,
+    /// The bag the last throw went to.
+    pub bag: Option<Vec3>,
 }
 
 impl Shot {
@@ -451,7 +506,16 @@ impl Shot {
                 let (eye, target) = home_run_follow(field, ball.pos);
                 ShotSpec::new(eye, target, BROADCAST_FOV)
             }
-            (Shot::BallFollow | Shot::FielderCam(_) | Shot::GroundBall, None) => wide(),
+            (Shot::Tracking, Some(ball)) => {
+                let (eye, target, fov) = tracking_cam(field, ball, inp.track, inp.wind, inp.aspect);
+                ShotSpec {
+                    follow: TRACK_FOLLOW_RATE,
+                    ..ShotSpec::new(eye, target, fov)
+                }
+            }
+            (Shot::BallFollow | Shot::FielderCam(_) | Shot::GroundBall | Shot::Tracking, None) => {
+                wide()
+            }
             (Shot::FielderCam(_), Some(ball)) => {
                 let (eye, target) = fielder_cam(inp.fielder.unwrap_or(ball.pos), ball.pos);
                 ShotSpec::new(eye, target, PLAY_CAM_FOV)
@@ -838,6 +902,77 @@ pub(super) fn ground_ball_cam(
     let target = centre.lerp(ball, 0.35);
     let fov = fit_vfov(eye, target, &subjects, aspect, LEAD_MARGIN)
         .clamp(GROUND_CAM_MIN_FOV, MAX_LEAD_FOV);
+    (eye, target, fov)
+}
+
+/// The tracking camera slides sideways this share of the play's offset
+/// from the centre line, so a ball down a line is seen less obliquely.
+const TRACK_SLIDE: f32 = 0.3;
+/// It rises this many metres per metre of the play's depth, up to
+/// [`TRACK_RISE_MAX`] of the park's eye height, and dollies forward this
+/// share of the depth, up to [`TRACK_DOLLY_MAX`] of its distance behind
+/// the plate: the deeper the play, the higher and nearer the lens, the
+/// way a broadcast's high-home camera cranes over a fly to the wall.
+const TRACK_RISE: f32 = 0.08;
+const TRACK_RISE_MAX: f32 = 0.6;
+const TRACK_DOLLY: f32 = 0.2;
+const TRACK_DOLLY_MAX: f32 = 0.6;
+/// Its lens never tightens past this (a ball dribbled in front of the
+/// plate still shows the infield around it).
+const TRACK_MIN_FOV: f32 = 30.0_f32.to_radians();
+/// How fast it pans and zooms after its subjects: quick enough for a
+/// 45 m/s liner, slow enough that a new subject (the throw, the chaser
+/// starting his run) reads as a pan, not a jump.
+const TRACK_FOLLOW_RATE: f32 = 8.0;
+
+/// [`Shot::Tracking`]'s framing: the eye stays behind home on the park's
+/// broadcast eye, rising and edging forward as the play goes deep, and
+/// looks out at the ball, the next quarter-second of its flight, where it
+/// is coming down (while airborne), the chaser and the thrown-to bag, with
+/// the lens fitted to hold them all in the middle of the frame (ESPN's
+/// coverage notes: "stay wide and don't zoom past the action"). The ball
+/// weighs double in where it looks, so it is never the subject left at
+/// the edge.
+pub(super) fn tracking_cam(
+    field: &FieldSpec,
+    ball: BallState,
+    frame: TrackFrame,
+    wind: Vec3,
+    aspect: f32,
+) -> (Vec3, Vec3, f32) {
+    let ahead = ball.pos + ball.vel * LEAD_SECS;
+    let mut points = vec![ball.pos, ahead.with_y(ahead.y.max(0.0))];
+    if frame.airborne {
+        let (landing, _) = rules::predict_landing_from(
+            ball.pos,
+            ball.vel,
+            ball.spin,
+            BALL_DRAG_FACTOR,
+            MAGNUS_FACTOR,
+            wind,
+        );
+        points.push(Vec3::new(landing.x, 1.0, landing.z));
+    }
+    points.extend(frame.chaser.map(|c| c + Vec3::Y));
+    points.extend(frame.bag.map(|b| b + Vec3::Y * 0.5));
+    let centre = points.iter().copied().sum::<Vec3>() / points.len() as f32;
+    let depth = Vec2::new(centre.x, centre.z).length();
+    let base = field.broadcast_eye;
+    let reach = -base.z;
+    let eye = Vec3::new(
+        (centre.x * TRACK_SLIDE).clamp(-reach * 0.5, reach * 0.5),
+        // A pop-up climbs past any fixed crane: keep above half its height.
+        (base.y + (depth * TRACK_RISE).min(base.y * TRACK_RISE_MAX)).max(ball.pos.y * 0.5),
+        base.z + (depth * TRACK_DOLLY).min(reach * TRACK_DOLLY_MAX),
+    );
+    let to = |p: Vec3| (p - eye).normalize_or(Vec3::Z);
+    let axis = points
+        .iter()
+        .fold(to(ball.pos), |sum, p| sum + to(*p))
+        .normalize_or(Vec3::Z);
+    let target = eye + axis * (centre - eye).length().max(1.0);
+    let fov =
+        fit_vfov(eye, target, &points, aspect, LEAD_MARGIN).clamp(TRACK_MIN_FOV, MAX_LEAD_FOV);
     (eye, target, fov)
 }
 

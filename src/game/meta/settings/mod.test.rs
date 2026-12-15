@@ -21,6 +21,7 @@ fn save_load_round_trips_through_env_path() {
     s.batting_style[1] = BattingStyle::PciCursor;
     s.volume = 0.4;
     s.camera_shake = CameraShake::Low;
+    s.camera_style = CameraStyle::Cinematic;
     s.duel_fov = 10;
     s.replays = ReplayMode::Always;
     save_settings(&s);
@@ -145,6 +146,11 @@ fn legacy_store_without_trail_fields_loads_with_defaults() {
     assert!(s.show_strike_zone, "zone overlay defaults on");
     assert!(!s.reduce_motion, "full motion defaults on");
     assert_eq!(s.camera_shake, CameraShake::Full, "the kick defaults full");
+    assert_eq!(
+        s.camera_style,
+        CameraStyle::Standard,
+        "a store from before the option plays the common-practice camera"
+    );
     assert_eq!(s.duel_fov, 0, "the duel lens defaults as authored");
     assert_eq!(s.replays, ReplayMode::BigPlays);
     assert_eq!(
