@@ -61,25 +61,30 @@ pub enum AnimClip {
     Dive,
     /// Feet-first slide into a bag: body leans back and drops low.
     Slide,
-    /// The batter's arms drive through the swing (the bat pivot plays
-    /// [`AnimClip::SwingBat`] in parallel — this is the body half).
+    /// The full swing from the launch position: stride, hips open first
+    /// while the hands stay back, bat flat through the zone at
+    /// [`BATTER_SWING_CONTACT_FRACTION`], extension, roll-over and a high
+    /// finish with the back foot pivoted (the blocky fallback's bat pivot
+    /// plays [`AnimClip::SwingBat`] in parallel).
     BatterSwing,
-    /// Held right-handed batting stance: knees softened, torso coiled
-    /// toward the catcher, both arms up holding the bat off the right
-    /// shoulder. Loops through the duel until the swing or the ball being
-    /// put in play releases it.
+    /// Held right-handed batting stance, the balanced default: feet a bit
+    /// wider than the shoulders, knees flexed, hands by the back shoulder
+    /// with the bat at about 45 degrees, eyes on the pitcher, and a slow
+    /// weight rock and hand pump so it never reads as frozen. Loops through
+    /// the duel until the swing or the ball being put in play releases it.
     BattingStance,
     /// Neutral resting stance the glTF driver settles rigs into. Loops.
     Idle,
-    /// Personality batting stance: wide open base, sunk hips, deeper crouch.
-    /// Same solved arm/bat hold as `BattingStance` so the swing crossfade
-    /// never pops the arms. Loops.
+    /// Personality batting stance: the open crouch (front foot pulled off the
+    /// plate, wide base, sunk hips, bat laid back flat). Loops. Like every
+    /// batting clip it is IK-solved in `tools/posed_clips.py`: feet planted,
+    /// both hands on the bat, head on the pitcher.
     StanceOpen,
-    /// Personality batting stance: tall and upright, quiet legs, bat cocked
-    /// closer to vertical, deeper spine coil. Loops.
+    /// Personality batting stance: tall and closed, narrow base, hands high
+    /// and the bat nearly straight up. Loops.
     StanceClosed,
-    /// Personality batting stance: `BattingStance`'s legs, a restless barrel
-    /// waggle and bigger torso sway. Loops.
+    /// Personality batting stance: hands high behind the ear, the barrel
+    /// waggling in loops toward the pitcher, knees bouncing in time. Loops.
     StanceWaggle,
     /// Fidget: dips the bat barrel to the plate and back. Starts and ends on
     /// the `BattingStance` hold so chaining back into a stance is seamless.

@@ -63,26 +63,27 @@ fn build_gear_assets(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     commands.insert_resource(GearAssets {
-        // Bigger than the baked skin head sphere (radius 0.16, see
-        // `spawn_prop`'s call sites below) so the shell doesn't z-fight it —
-        // sized up from the original 0.185 (Task 5 QA sweep, item 1): a bare
-        // sphere that close to the head radius read as "a recoloured head"
-        // in the portrait harness's close framing, not a helmet. The extra
-        // clearance also gives `helmet_brim` room to sit flush against the
-        // shell instead of floating.
-        helmet: meshes.add(Sphere::new(0.205)),
+        // A shell 2-3 cm clear of the skull so it reads as a helmet, not a
+        // recoloured head, and never z-fights the skin. The baked skull is
+        // an ellipsoid (radii 0.098 / 0.128 / 0.112 across / up / deep, see
+        // `tools/build_player.py`'s HEAD_C/HEAD_R), so the shell is squashed
+        // per axis by its transform at spawn and sits up and back, leaving
+        // the face clear below the brow.
+        helmet: meshes.add(Sphere::new(HELMET_R)),
         // The batting helmet's bill — the one shape feature that actually
         // reads as "helmet" from a close, mostly-frontal portrait shot
         // rather than just a bigger, recoloured head (Task 5 QA sweep, item
         // 1). Smaller than `cap_brim` (which reads fine at cap scale) so it
         // doesn't look bulky against the rounder helmet shell.
-        helmet_brim: meshes.add(Cuboid::new(0.16, 0.02, 0.09)),
-        cap_crown: meshes.add(Cylinder::new(0.13, 0.08)),
-        cap_brim: meshes.add(Cuboid::new(0.20, 0.02, 0.12)),
-        lens: meshes.add(Cuboid::new(0.07, 0.05, 0.02)),
-        visor: meshes.add(Cuboid::new(0.22, 0.05, 0.02)),
-        eye_black: meshes.add(Cuboid::new(0.05, 0.025, 0.005)),
-        wristband: meshes.add(Cylinder::new(0.055, 0.05)),
+        helmet_brim: meshes.add(Cuboid::new(0.15, 0.016, 0.085)),
+        // A dome, scaled and offset at spawn like the helmet, so its low
+        // front sinks into the forehead instead of covering the eyes.
+        cap_crown: meshes.add(Sphere::new(HELMET_R)),
+        cap_brim: meshes.add(Cuboid::new(0.17, 0.012, 0.09)),
+        lens: meshes.add(Cuboid::new(0.05, 0.036, 0.01)),
+        visor: meshes.add(Cuboid::new(0.15, 0.036, 0.012)),
+        eye_black: meshes.add(Cuboid::new(0.032, 0.014, 0.004)),
+        wristband: meshes.add(Cylinder::new(0.04, 0.05)),
         chain: meshes.add(Torus {
             minor_radius: 0.012,
             major_radius: 0.09,
@@ -104,6 +105,14 @@ fn build_gear_assets(
         }),
     });
 }
+
+/// Unit radius of the helmet and backwards-cap shells; each is scaled per
+/// axis at spawn to fit the ellipsoid skull.
+const HELMET_R: f32 = 0.135;
+/// Head-bone-local height of the eyes (Blender z 1.707 on the Head bone at
+/// 1.50) and how far in front of the bone the face's surface sits there.
+const EYE_Y: f32 = 0.207;
+const FACE_Z: f32 = 0.106;
 
 /// One spawned gear prop (marker; the owning rig tracks them in [`RigGear`]).
 #[derive(Component)]
@@ -235,14 +244,14 @@ fn dress_rigs(
         let team = id.team;
         let mut props = Vec::new();
 
-        // Head-bone-local Y offsets below are pinned to `tools/build_player.py`'s
-        // BONES/PARTS tables: the Head bone's own origin sits at the neck
-        // (Blender armature-space z=1.50), and the baked skin head sphere is
-        // centred 0.16 above that with radius 0.16 (so it spans local Y 0.0
-        // .. 0.32) — the baked cap crown sits right on top at Y≈0.32. Gear
-        // must sit in that same band, not near the bone origin (Y≈0.06 buries
-        // a prop inside the neck/collar, invisible) — confirmed empirically
-        // via a web build screenshot before this tune pass.
+        // Head-bone-local offsets below are pinned to `tools/build_player.py`'s
+        // BONES/PARTS tables: the Head bone's origin sits at the neck
+        // (Blender armature-space z=1.50, local +Y up, +Z toward the face),
+        // and the skull ellipsoid is centred 0.195 above it with radii
+        // 0.098 / 0.128 / 0.112 (across / up / deep), so it spans local Y
+        // 0.07 .. 0.32 and the face surface sits at Z ≈ 0.10 by the eyes.
+        // Gear must sit in that band, not near the bone origin (Y≈0.06
+        // buries a prop inside the neck/collar).
         match appearance.headwear {
             Headwear::Helmet => {
                 props.push(spawn_prop(
@@ -250,30 +259,22 @@ fn dress_rigs(
                     bones.head,
                     gear.helmet.clone(),
                     team_mats.cap(team),
-                    Transform::from_xyz(0.0, 0.16, 0.0),
+                    // Radii ≈ (0.130, 0.124, 0.135): clears the skull's sides,
+                    // crown, back and ears; the front edge meets the brow.
+                    Transform::from_xyz(0.0, 0.245, -0.035).with_scale(Vec3::new(0.96, 0.92, 1.0)),
                 ));
-                // The bill, projecting off the front of the enlarged shell
-                // at roughly eye height (Task 5 QA sweep, item 1 — see
-                // `helmet`/`helmet_brim`'s doc comments on `GearAssets` for
-                // the "recoloured head" problem this fixes). Z=0.21 clears
-                // the shell's front surface at this height (radius 0.205,
-                // dy=0.05 from the shell's own centre) with a hair of
-                // clearance, the same z-fight margin `helmet`'s own comment
-                // budgets against the skin sphere. Tilted ~23° down off
-                // horizontal (`rx`, the bill's leading edge dropping toward
-                // -Z/-Y) — a bill this thin (0.02 m) reads as a bare sliver
-                // face-on to the Gear tab's near-level camera; angling it
-                // presents an actual shaded face to that camera instead
-                // (confirmed empirically via the portrait harness: a flat
-                // horizontal bill rendered as a near-invisible thin line in
-                // `/tmp/bb-portraits2`, the angled version reads as a clear
-                // helmet bill).
+                // The bill, projecting off the shell's front edge at brow
+                // height (the shell front is at Z ≈ 0.10 there). Tilted ~23°
+                // down off horizontal: a bill this thin reads as a bare
+                // sliver face-on to the Gear tab's near-level camera, and
+                // angling it presents a shaded face instead.
                 props.push(spawn_prop(
                     &mut commands,
                     bones.head,
                     gear.helmet_brim.clone(),
                     team_mats.cap(team),
-                    Transform::from_xyz(0.0, 0.20, 0.21).with_rotation(Quat::from_rotation_x(-0.4)),
+                    Transform::from_xyz(0.0, 0.245, 0.125)
+                        .with_rotation(Quat::from_rotation_x(-0.4)),
                 ));
             }
             Headwear::CapBackwards => {
@@ -282,14 +283,17 @@ fn dress_rigs(
                     bones.head,
                     gear.cap_crown.clone(),
                     team_mats.cap(team),
-                    Transform::from_xyz(0.0, 0.31, 0.0),
+                    // Radii ≈ (0.113, 0.095, 0.13), centred high and a touch
+                    // back so the front sinks into the forehead.
+                    Transform::from_xyz(0.0, 0.27, -0.02).with_scale(Vec3::new(0.84, 0.70, 0.96)),
                 ));
                 props.push(spawn_prop(
                     &mut commands,
                     bones.head,
                     gear.cap_brim.clone(),
                     team_mats.cap(team),
-                    Transform::from_xyz(0.0, 0.29, -0.16),
+                    Transform::from_xyz(0.0, 0.265, -0.165)
+                        .with_rotation(Quat::from_rotation_x(-0.12)),
                 ));
             }
             Headwear::Bare | Headwear::Cap => {}
@@ -303,7 +307,7 @@ fn dress_rigs(
                         bones.head,
                         gear.lens.clone(),
                         gear.dark.clone(),
-                        Transform::from_xyz(sign * 0.055, 0.18, 0.19),
+                        Transform::from_xyz(sign * 0.036, EYE_Y, FACE_Z + 0.008),
                     ));
                 }
             }
@@ -313,7 +317,7 @@ fn dress_rigs(
                     bones.head,
                     gear.visor.clone(),
                     gear.dark.clone(),
-                    Transform::from_xyz(0.0, 0.18, 0.19),
+                    Transform::from_xyz(0.0, EYE_Y, FACE_Z + 0.01),
                 ));
             }
             Eyewear::EyeBlack => {
@@ -323,7 +327,7 @@ fn dress_rigs(
                         bones.head,
                         gear.eye_black.clone(),
                         gear.dark.clone(),
-                        Transform::from_xyz(sign * 0.05, 0.12, 0.19),
+                        Transform::from_xyz(sign * 0.038, EYE_Y - 0.024, FACE_Z - 0.003),
                     ));
                 }
             }
@@ -336,7 +340,10 @@ fn dress_rigs(
                 bone,
                 gear.wristband.clone(),
                 gear.white.clone(),
-                Transform::from_xyz(0.0, -0.18, 0.0),
+                // The forearm bone's local +Y runs down the arm (the
+                // exported rest turns the arm chain 180° about X), so +0.215
+                // sits at the wrist, Blender z ≈ 0.935.
+                Transform::from_xyz(0.0, 0.215, 0.0),
             )
         };
         match appearance.arms {

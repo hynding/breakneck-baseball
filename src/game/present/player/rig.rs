@@ -8,7 +8,7 @@ use bevy_rapier3d::prelude::*;
 use crate::game::animation::{LimbKind, MoveIntent, RigBaseY, RigLimb, bat_idle_rotation};
 use crate::game::ball::PLAYER_GROUP;
 use crate::game::jersey::attach_jerseys;
-use crate::game::model_assets::{GltfJerseyMesh, GltfPart, GltfTeamMaterials};
+use crate::game::model_assets::{GltfJerseyMesh, GltfTeamMaterials};
 use crate::game::roster::{RosterRole, Rosters};
 use crate::game::rules::BattingOrder;
 use crate::game::theme::{PlayerModelId, PlayerTemplate, Theme};
@@ -101,6 +101,7 @@ fn umpire_materials(materials: &mut Assets<StandardMaterial>) -> RigMaterials {
         &PlayerTemplate {
             jersey: Color::srgb(0.15, 0.16, 0.19),
             cap: Color::srgb(0.05, 0.05, 0.06),
+            pants: Color::srgb(0.30, 0.31, 0.33),
             skin: Color::srgb(0.85, 0.66, 0.5),
             bat: Color::srgb(0.3, 0.3, 0.3),
         },
@@ -438,13 +439,10 @@ pub(super) fn recolor_gltf(
         return;
     }
     for (tag, mut material) in &mut meshes {
-        let handle = match (tag.unit, tag.part) {
-            (RigUnit::Umpire, GltfPart::Jersey) => mats.umpire_jersey.clone(),
-            (RigUnit::Umpire, GltfPart::Cap) => mats.umpire_cap.clone(),
-            (RigUnit::Defense, GltfPart::Jersey) => mats.jersey(score.fielding_team()),
-            (RigUnit::Defense, GltfPart::Cap) => mats.cap(score.fielding_team()),
-            (RigUnit::Batter, GltfPart::Jersey) => mats.jersey(score.batting_team()),
-            (RigUnit::Batter, GltfPart::Cap) => mats.cap(score.batting_team()),
+        let handle = match tag.unit {
+            RigUnit::Umpire => mats.umpire(tag.part),
+            RigUnit::Defense => mats.part(tag.part, score.fielding_team()),
+            RigUnit::Batter => mats.part(tag.part, score.batting_team()),
         };
         material.0 = handle;
     }
