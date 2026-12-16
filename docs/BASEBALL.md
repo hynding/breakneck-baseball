@@ -130,6 +130,23 @@ procedural audio and jerseys).
   the cap, the lettering, socks and belt. The classic cut has the pants
   ending just below the knee over high team-coloured socks. Umpires wear a
   dark shirt over charcoal-grey slacks.
+- Batting stance and swing (Wikipedia, "Hitting mechanics"; MLB.com, "Top
+  10 batting stances"). The stance is personal but always loose: knees
+  flexed, weight on the balls of the feet, hands near the back shoulder,
+  the bat about 45 degrees with the knob toward the catcher, and the neck
+  turned so both eyes see the pitcher. Most hitters keep something moving
+  (a hand pump, a weight rock, a bat wiggle). The swing runs stance and load
+  (weight coiled onto the back leg), stride (front foot steps toward the
+  pitcher and lands), drive (the hands stay back so the bat lags the body),
+  acceleration (the hips turn first and the bat follows, arms extending to
+  contact), then follow-through (hips fully open, the bat wrapped around the
+  body, the back foot pivoted until its laces face the pitcher). For a
+  right-handed hitter the left hand is the bottom hand, the right hand the
+  top. Famous stance families the game borrows: the deep crouch (Jeff
+  Bagwell, sitting on an invisible bench), the tall upright stance with the
+  bat straight up (Ichiro), the wide open stance (front foot pulled off the
+  plate), and the restless waggle with the hands high (Gary Sheffield's
+  wiggling bat, Craig Counsell's hands over his head).
 - Bats (Official Baseball Rules 3.02; Baseball-Reference Bullpen "Bat"): at
   most 2.61 in (6.6 cm) across at the barrel and 42 in long; big-league bats
   are usually 32 to 35 in, with a thin handle that swells into the barrel
@@ -514,6 +531,8 @@ CLAUDE.md's architecture notes for how each maps.
 
 - [Wikipedia — Major League Baseball uniforms](https://en.wikipedia.org/wiki/Major_League_Baseball_uniforms)
 - [Baseball-Reference Bullpen — Bat](https://www.baseball-reference.com/bullpen/Bat)
+- [Wikipedia — Hitting mechanics](https://en.wikipedia.org/wiki/Hitting_mechanics)
+- [MLB.com — Top 10 batting stances in baseball history](https://www.mlb.com/news/top-batting-stances-in-baseball-history)
 
 - [Dimensions.com — Baseball pitcher's mound](https://www.dimensions.com/element/baseball-pitchers-mound)
 - [UmpireBible — Pitcher's mound & field dimensions](https://www.umpirebible.com/index.php/rules-pitching/pitcher-s-mound-field-dimensions)

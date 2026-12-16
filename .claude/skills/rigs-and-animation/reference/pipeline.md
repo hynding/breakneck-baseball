@@ -28,6 +28,12 @@ original 13 bones (overlapping at the joints), so the authored clips are unchang
 only. Recolouring: `JerseyBody`/`Cap` take the team colours, `Pants` the side's pants colour
 (`PlayerTemplate::pants`: home whites, road greys; umpires charcoal), `Trim` (socks, belt) the
 team's cap colour, and `Skin` the per-player tone. `Glove`, `Shoe`, `Hair` and `Face` are fixed.
+Clips that need planted feet, bent knees, a two-handed bat or the head turned to the pitcher (the
+four batting stances, the swing, the fidgets, the bat flip, the catcher and umpire crouches, the
+scoop) are authored as target poses in `tools/posed_clips.py`: foot plants, pelvis offset and turn,
+chest coil, top-hand position and barrel direction, elbow/knee poles and a look point. The build
+solves them with Blender IK every frame and bakes plain FK keys, so the runtime sees the same kind
+of clip as before. The swing keeps contact at `BATTER_SWING_CONTACT_FRACTION` (0.35).
 Gear props in `src/game/meta/gear.rs` (helmet, backwards cap, eyewear, wristbands) are placed
 against the skull numbers documented beside `HEAD_C`/`HEAD_R` in the build script, so a head
 change means re-fitting them.
