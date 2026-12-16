@@ -475,3 +475,25 @@ the probe that now guards it.
     board all render on WebGL2).
     Headless sim on 0.18: 1.72 ms/frame with skeletal sampling skipped (1.82 on 0.17), 1.86
     with it (`sim_profile::`, one CPU-vs-CPU inning).
+
+## QA play test 2026-12-16 (3-inning 1P game, PR #67)
+
+110. [x] QA play test fixes — **rules, HUD, lineup, camera and batter animation.** Report:
+    https://claude.ai/artifact/NEyWi2KnLzCVr6VdqQyxUQ (main `0ab3024`).
+    - A caught foul tip on two strikes is strike three (`Umpire::foul_tip` returned a plain
+      foul; `rules::foul_tip_is_strike_three`, OBR 5.09(a)(2)).
+    - Walk-offs stop at the winning run and credit the batter only the bases it took
+      (`rules::walk_off_needed` / `walk_off_hit_bases` / `cap_walk_off_runs`, OBR 9.06(f),
+      7.01(g)): the play-test 2-0 DOUBLE is now a 1-0 single. Home runs count in full.
+    - The pitcher bats ninth (`TeamRoster::batting_index`; the order walked the defensive
+      lineup, so he led off). Pause board rows follow the batting order. E2e scripts tuned
+      against the old leadoff pin him with `common::put_slot_at_the_plate(app, 9)`.
+    - `ui::hud::HudScore` holds the finished half until the third-out beat ends.
+    - Stadium scoreboard re-binds its repainted texture through its material (stuck on
+      T1 OUT 0). Not yet confirmed in a browser.
+    - `shots::tracking_cam` closes to 9° on fly balls landing ≥ 45 m out, so the catch is framed.
+    - `player::batter_stance` holds the stance through result beats that keep the batter in
+      the box (no Idle pop between pitches).
+    - Arm IK pole angle in `tools/posed_clips.py` was the legs' (−π/2), so every elbow bent
+      away from its pole (`ARM_POLE_ANGLE` = +π/2). Stances re-posed (lead arm bent, elbows
+      down); the swing finish and bat flip no longer pass the bat through the body.

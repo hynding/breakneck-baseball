@@ -431,7 +431,8 @@ fn board_controls(
         menu.bench = 0;
     }
     if keyboard.just_pressed(KeyCode::Enter) || pad_pressed(GamepadButton::South) {
-        let (slot, bench) = (menu.slot, menu.bench);
+        let bench = menu.bench;
+        let slot = rosters.team(menu.team).batting_index(menu.slot as u32 + 1);
         rosters.team_mut(menu.team).substitute(slot, bench);
     }
 }
@@ -587,7 +588,8 @@ fn tap_board(
             SubsLineKind::Row(i) if i < roster.lineup.len() => menu.slot = i,
             SubsLineKind::BenchSlot(i) if i < roster.bench.len() => menu.bench = i,
             SubsLineKind::Swap => {
-                let (slot, bench) = (menu.slot, menu.bench);
+                let bench = menu.bench;
+                let slot = roster.batting_index(menu.slot as u32 + 1);
                 rosters.team_mut(menu.team).substitute(slot, bench);
             }
             SubsLineKind::LineupHeader => {
@@ -861,8 +863,13 @@ fn board_line(
             ui.text_dim,
         ),
         SubsLineKind::Row(i) => {
-            // Past the end of a short lineup: blank, not an empty row.
-            let player = roster.lineup.get(i)?;
+            // Rows run in batting order (`TeamRoster::batting_index`; the
+            // pitcher bats ninth). Past the end of a short lineup: blank,
+            // not an empty row.
+            if i >= roster.lineup.len() {
+                return None;
+            }
+            let player = roster.batting(i as u32 + 1);
             let selected = i == menu.slot;
             let marker = if selected { ">" } else { " " };
             (
@@ -887,9 +894,12 @@ fn board_line(
             }
         }
         SubsLineKind::Swap => {
-            let (Some(incoming), Some(outgoing)) =
-                (roster.bench.get(menu.bench), roster.lineup.get(menu.slot))
-            else {
+            let (Some(incoming), Some(outgoing)) = (
+                roster.bench.get(menu.bench),
+                roster
+                    .lineup
+                    .get(roster.batting_index(menu.slot as u32 + 1)),
+            ) else {
                 return None;
             };
             (

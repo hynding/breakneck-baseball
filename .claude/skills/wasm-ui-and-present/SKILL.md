@@ -44,6 +44,16 @@ children are added — and **UI roots spawned mid-`Playing` don't render at all*
 
 Verify UI changes on the web target (the `/run-web` skill), not just natively.
 
+The HUD's inning, score and count read `ui::hud::HudScore`, not `ScoreBoard` directly:
+`track_hud_score` holds the finished half (full outs, clean count) while a result beat that
+flipped the half is still on screen, so the score bug never changes before the OUT 3 banner.
+A new HUD read-out of the score should read `HudScore` too.
+
+A texture repainted in place (`Assets<Image>::get_mut`, e.g. the stadium scoreboard in
+`field/bowl.rs`) also gets `Assets<StandardMaterial>::get_mut` on the material using it, so the
+material re-binds it. Without that the board stuck on T1 OUT 0 in the 2026-12-16 play test; that
+this is the whole fix is still unconfirmed in a browser (TODO 111).
+
 ## Title screen (menu over a live park)
 
 The main menu is a side panel over the real ballpark: `field::MenuBackdrop` builds the menu's
@@ -71,7 +81,9 @@ sky/`ClearColor`, and `PlayerModelId`; cycled on the menu with T. UI reads `Res<
 the genre's common practice. A lone human who is pitching sees the duel from behind the pitcher
 (`camera::DuelViewChoice` holds a batting and a pitching pick; **V** cycles the one in use; two
 humans share the batting view), and every live play after the 0.25 s plate hold is one
-`Shot::Tracking` camera behind home (`shots::tracking_cam`), never a cut. Looking back at the plate
+`Shot::Tracking` camera behind home (`shots::tracking_cam`), never a cut; on a fly ball coming
+down ≥ `TRACK_CATCH_DEPTH` (45 m) out it may close to `TRACK_CATCH_MIN_FOV` (9°) so the catch is
+framed. Looking back at the plate
 mirrors screen-left/right, so the camera sets `input::AimMirror` and `gather_intents` flips human
 devices only. **Cinematic** is everything described below; e2e suites that pin cinematic shots call
 `common::cinematic_camera` first (`tests/e2e/camera_style.rs` pins Standard).

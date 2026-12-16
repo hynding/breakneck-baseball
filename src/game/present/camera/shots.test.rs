@@ -1496,3 +1496,47 @@ fn the_tracking_camera_looks_out_from_home_and_frames_the_play() {
         }
     }
 }
+
+/// A fly to deep centre: once it is coming down and the centre fielder is
+/// under it, the tracking lens closes on the catch, so the fielder is a
+/// readable figure, not a speck (Dec 2026 QA play test).
+#[test]
+fn the_tracking_camera_closes_on_an_outfield_catch() {
+    use super::super::framing::framed_height_fraction;
+    let field = VariantId::Standard.field();
+    let dt = 1.0 / 60.0;
+    let mut ball = launch(32.0, 0.0, 38.0);
+    let mut tightest: f32 = 0.0;
+    for _ in 0..600 {
+        fly_step(&mut ball, dt);
+        if ball.pos.y <= 0.0 {
+            break;
+        }
+        let (landing, _) = rules::predict_landing_from(
+            ball.pos,
+            ball.vel,
+            ball.spin,
+            crate::game::ball::BALL_DRAG_FACTOR,
+            crate::game::ball::MAGNUS_FACTOR,
+            Vec3::ZERO,
+        );
+        // The fielder has arrived and waits under it.
+        let chaser = Vec3::new(landing.x, 0.0, landing.z);
+        let frame = TrackFrame {
+            airborne: true,
+            chaser: Some(chaser),
+            bag: None,
+        };
+        let (eye, target, fov) =
+            tracking_cam(&field, ball, frame, Vec3::ZERO, DUEL_REFERENCE_ASPECT);
+        if ball.vel.y < 0.0 && ball.pos.y < 3.0 {
+            let tall = framed_height_fraction(eye, target, fov, chaser, chaser + Vec3::Y * 1.85);
+            tightest = tightest.max(tall);
+        }
+    }
+    assert!(
+        tightest >= 0.08,
+        "the catching fielder spans only {:.1}% of the frame",
+        tightest * 100.0
+    );
+}

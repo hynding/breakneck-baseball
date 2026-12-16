@@ -492,6 +492,9 @@ fn unshown_runners(app: &mut App) -> (Vec<usize>, usize) {
 #[test]
 fn a_batter_runner_on_a_ball_in_the_gap_stays_on_the_field() {
     let mut app = app_with(ReplayMode::BigPlays, false);
+    // These balls were found against the old leadoff hitter (lineup index
+    // 0, who now bats ninth): pin him.
+    common::put_slot_at_the_plate(&mut app, 9);
     app.insert_resource(Aim(Vec2::new(-0.5, 0.3)));
     app.world_mut()
         .resource_mut::<Ruleset>()

@@ -149,13 +149,14 @@ fn pause_swaps_the_bench_and_resumes_cleanly() {
     assert_eq!(balls(&mut app), 1, "pausing must not tear the scene down");
 
     // Swap the top of the order (cursor starts at slot 0 / bench 0) for the
-    // batting team — Away, in the top of the 1st.
+    // batting team — Away, in the top of the 1st. The board lists the
+    // batting order and the pitcher bats ninth, so row 0 is lineup index 1.
     let before = app.world().resource::<Rosters>().away.clone();
     tap_key(&mut app, KeyCode::Enter);
     let after = app.world().resource::<Rosters>().away.clone();
-    assert_eq!(after.lineup[0], before.bench[0], "bench player subbed in");
+    assert_eq!(after.lineup[1], before.bench[0], "bench player subbed in");
     assert_eq!(
-        after.bench[0], before.lineup[0],
+        after.bench[0], before.lineup[1],
         "starter took the bench seat"
     );
 

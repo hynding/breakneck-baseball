@@ -57,7 +57,12 @@ python3 -m venv /tmp/bpyenv && /tmp/bpyenv/bin/pip install bpy==5.2.4
 1. Author a new Blender action, rebuild + export (pair above). Simple limb swings are FK keys in
    `tools/build_player.py`'s `CLIPS`; anything with planted feet, bent knees, both hands on the
    bat or the head on the pitcher is a target pose in `tools/posed_clips.py` (`POSED`), IK-solved
-   and baked to FK at build time. Leg signs: thigh forward is -rx, knee bend is +rx.
+   and baked to FK at build time. Leg signs: thigh forward is -rx, knee bend is +rx. Arm IK
+   uses `ARM_POLE_ANGLE` (+π/2, the legs' negated: the arm bones are rotated 180° about X), so
+   an elbow points at its `elbow_l`/`elbow_r` pole. A two-handed pose whose lead arm is
+   locked straight means the hands are too far from the lead shoulder: keep the bottom hand
+   within ~0.45 m of it. Check bat clipping per frame (a `BVHTree` on the evaluated
+   `PlayerBody`, Bat polygons excluded) after changing any bat clip.
 2. Add an `AnimClip` variant and a `CLIP_TABLE` row.
 3. Let the compiler walk you through the rest — `duration()`/`limb_pose()` are exhaustive
    matches with no wildcard arm (plus `looping()` if the clip loops).

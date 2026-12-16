@@ -31,7 +31,8 @@ team's cap colour, and `Skin` the per-player tone. `Glove`, `Shoe`, `Hair` and `
 Clips that need planted feet, bent knees, a two-handed bat or the head turned to the pitcher (the
 four batting stances, the swing, the fidgets, the bat flip, the catcher and umpire crouches, the
 scoop) are authored as target poses in `tools/posed_clips.py`: foot plants, pelvis offset and turn,
-chest coil, top-hand position and barrel direction, elbow/knee poles and a look point. The build
+chest coil, top-hand position and barrel direction, elbow/knee poles and a look point (arms use
+`ARM_POLE_ANGLE`, +π/2, because the arm bones are rotated 180° about X; legs use −π/2). The build
 solves them with Blender IK every frame and bakes plain FK keys, so the runtime sees the same kind
 of clip as before. The swing keeps contact at `BATTER_SWING_CONTACT_FRACTION` (0.35).
 Gear props in `src/game/meta/gear.rs` (helmet, backwards cap, eyewear, wristbands) are placed

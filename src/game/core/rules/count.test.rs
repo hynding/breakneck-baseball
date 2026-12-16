@@ -1,7 +1,7 @@
 //! Unit tests for [`super`] — the count module.
 
-use super::super::TagUp;
 use super::super::test_support::*;
+use super::super::{TagUp, apply_hit};
 use super::*;
 use crate::game::variant::CountRules;
 
@@ -619,4 +619,73 @@ fn an_intentional_walk_forces_only_the_runners_behind() {
     let mut bases = with(&[0, 1, 2]);
     assert_eq!(intentional_walk(&mut score, &mut bases), 1);
     assert_eq!(score.home_runs + score.away_runs, 1);
+}
+
+// ── Foul tips and walk-offs ──────────────────────────────────────────────
+
+#[test]
+fn a_foul_tip_on_two_strikes_is_strike_three() {
+    let rules = std_rules();
+    let two = ScoreBoard {
+        strikes: 2,
+        ..Default::default()
+    };
+    assert!(foul_tip_is_strike_three(&two, &rules));
+    let one = ScoreBoard {
+        strikes: 1,
+        ..Default::default()
+    };
+    assert!(!foul_tip_is_strike_three(&one, &rules));
+}
+
+fn last_licks(home: u32, away: u32) -> ScoreBoard {
+    ScoreBoard {
+        inning: std_rules().counts.innings,
+        top_of_inning: false,
+        home_runs: home,
+        away_runs: away,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn walk_off_is_only_on_in_the_bottom_of_the_last_inning() {
+    let rules = std_rules();
+    assert_eq!(walk_off_needed(&last_licks(0, 0), &rules), Some(1));
+    assert_eq!(walk_off_needed(&last_licks(1, 3), &rules), Some(3));
+    assert_eq!(walk_off_needed(&last_licks(2, 1), &rules), None);
+    let earlier = ScoreBoard {
+        inning: rules.counts.innings - 1,
+        ..last_licks(0, 0)
+    };
+    assert_eq!(walk_off_needed(&earlier, &rules), None);
+    let top = ScoreBoard {
+        top_of_inning: true,
+        ..last_licks(0, 0)
+    };
+    assert_eq!(walk_off_needed(&top, &rules), None);
+}
+
+#[test]
+fn a_walk_off_gap_shot_with_runners_on_second_and_third_is_a_one_run_single() {
+    // The QA play test's case: tied, runners on 2nd and 3rd, a double to
+    // the gap. The winner scores from third on a single; nothing else counts.
+    let mut score = last_licks(0, 0);
+    let mut bases = with(&[1, 2]);
+    let needed = walk_off_needed(&score, &std_rules()).unwrap();
+    assert_eq!(walk_off_hit_bases(&bases, 2, false, needed), 1);
+    let runs = apply_hit(&mut score, &mut bases, 2, false);
+    assert_eq!(runs, 2);
+    assert_eq!(cap_walk_off_runs(&mut score, needed, 0), 1);
+    assert_eq!((score.home_runs, score.away_runs), (1, 0));
+}
+
+#[test]
+fn a_walk_off_needing_two_runs_counts_both() {
+    let mut score = last_licks(0, 1);
+    let needed = walk_off_needed(&score, &std_rules()).unwrap();
+    assert_eq!(walk_off_hit_bases(&with(&[1, 2]), 2, false, needed), 2);
+    score.home_runs = 2;
+    assert_eq!(cap_walk_off_runs(&mut score, needed, 0), 0);
+    assert_eq!(score.home_runs, 2);
 }

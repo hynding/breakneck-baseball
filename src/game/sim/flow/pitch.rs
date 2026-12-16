@@ -631,14 +631,21 @@ pub(super) fn pitch_live(
                     batter,
                 );
             }
-            // A foul tip: a strike (never the third — see `rules::foul`). The
-            // ball is dead, so runners hold (no steal is resolved) and the
-            // at-bat continues. The pull-side sign rides along on the
-            // ContactEvent for later presentation.
+            // A foul tip: a strike, and on two strikes strike three
+            // (`Umpire::foul_tip`). Runners hold (no steal is resolved). The
+            // pull-side sign rides along on the ContactEvent for later
+            // presentation.
             rules::ContactQuality::FoulTip => {
-                Umpire::new(&mut score, &mut bases, &rules, &mut banner).foul_tip();
+                let call = Umpire::new(&mut score, &mut bases, &rules, &mut banner).foul_tip();
                 play.pitch.taken = true; // the catcher gloves the tipped ball
-                end_pitch(&mut play, &rules.pace, ResultBeat::Foul);
+                let beat = if call == rules::StrikeCall::Strikeout {
+                    play.pitch.last_strike_call = Some(call);
+                    order.advance(batter);
+                    ResultBeat::Strikeout
+                } else {
+                    ResultBeat::Foul
+                };
+                end_pitch(&mut play, &rules.pace, beat);
             }
             // A swing and miss: the bat has come through and the ball is
             // still flying. The call waits for the ball to cross the plate

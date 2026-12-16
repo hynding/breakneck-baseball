@@ -164,7 +164,7 @@ pub enum GameState {
 }
 
 /// Runtime counters shared across systems.
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct ScoreBoard {
     /// Runs scored by the home team.
     pub home_runs: u32,

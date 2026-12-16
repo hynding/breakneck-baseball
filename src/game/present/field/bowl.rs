@@ -402,9 +402,13 @@ pub fn scoreboard_centre(field: &FieldSpec) -> Vec3 {
     at.with_y(at.y + PARAPET + SCOREBOARD_SIZE.y / 2.0 + 1.0)
 }
 
-/// The scoreboard's face, redrawn when the score changes.
+/// The scoreboard's face, redrawn when the score changes: the painted image
+/// and the unlit material that shows it.
 #[derive(Resource)]
-pub(super) struct ScoreboardFace(Handle<Image>);
+pub(super) struct ScoreboardFace {
+    image: Handle<Image>,
+    material: Handle<StandardMaterial>,
+}
 
 const BOARD_PX: (usize, usize) = (96, 48);
 
@@ -618,7 +622,15 @@ pub(super) fn spawn_bowl(
         ..default()
     };
     let face = images.add(scoreboard_image(&fresh));
-    commands.insert_resource(ScoreboardFace(face.clone()));
+    let face_material = materials.add(StandardMaterial {
+        base_color_texture: Some(face.clone()),
+        unlit: true,
+        ..default()
+    });
+    commands.insert_resource(ScoreboardFace {
+        image: face,
+        material: face_material.clone(),
+    });
     let turn = facing_home(at);
     commands.spawn((
         GameplayEntity,
@@ -633,11 +645,7 @@ pub(super) fn spawn_bowl(
     commands.spawn((
         GameplayEntity,
         Mesh3d(meshes.add(Rectangle::new(bw, bh))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(face),
-            unlit: true,
-            ..default()
-        })),
+        MeshMaterial3d(face_material),
         // Just in front of the board, on the side facing home.
         Transform::from_translation(centre + turn * Vec3::Z * 0.55).with_rotation(turn),
         NotShadowCaster,
@@ -747,18 +755,25 @@ pub(super) fn cheer_crowd(
 }
 
 /// Repaints the scoreboard's face when the score, inning or outs change.
+///
+/// Touches the face's material too: a material caches its texture's bind
+/// group, so repainting the image alone left the board frozen on its first
+/// face ("T1 OUT 0" all game in the Dec 2026 QA play test).
 pub(super) fn update_scoreboard(
     score: Res<ScoreBoard>,
     face: Option<Res<ScoreboardFace>>,
     mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let Some(face) = face else { return };
     if !score.is_changed() {
         return;
     }
-    if let Some(image) = images.get_mut(&face.0) {
+    if let Some(image) = images.get_mut(&face.image) {
         *image = scoreboard_image(&score);
     }
+    // Re-binds the repainted texture (see above).
+    let _ = materials.get_mut(&face.material);
 }
 
 #[cfg(test)]

@@ -8,7 +8,15 @@ Advanced rules are deterministic (no RNG anywhere in `src/game/core/rules/`), ke
 engine already computes: tag-ups/sac flies off the fly's `deep` flag, double plays off base state
 and outs remaining, hit-by-pitch off the plate-crossing point, dropped third strike and steal
 outcomes off the pitch kind (curveball = in the dirt; fastball = catcher's throw wins),
-hit-and-run off the windup-held steal flag, and a nine-slot `BattingOrder` per team.
+hit-and-run off the windup-held steal flag, and a nine-slot `BattingOrder` per team. The order
+is not the defensive lineup: `TeamRoster::batting_index` maps slot 1 to lineup index 1 and wraps
+so the pitcher (index 0) bats ninth.
+
+A caught foul tip is a strike, so with two strikes it is strike three
+(`rules::foul_tip_is_strike_three`), unlike a foul ball. A walk-off (bottom of the last or an
+extra inning, home not ahead: `rules::walk_off_needed`) stops at the winning run: `Umpire::hit`
+credits only the bases needed (`walk_off_hit_bases`) and every non-home-run outcome takes back
+runs past it (`cap_walk_off_runs`); a home run counts in full (per docs/BASEBALL.md).
 
 Whenever a runner is in a position to steal (`rules::steal_candidate` — a runner parked on third
 alone gates nothing), every new at-bat opens a **steal window** (`Ruleset::steal_window_secs`,

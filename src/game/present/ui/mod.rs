@@ -368,6 +368,7 @@ fn load_display_font(fonts: Option<ResMut<Assets<Font>>>, mut display: ResMut<Di
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BannerFadeAt>()
+            .init_resource::<hud::HudScore>()
             .init_resource::<BannerFollowUp>()
             .init_resource::<StampFadeAt>()
             .init_resource::<SpeedFadeAt>()
@@ -400,10 +401,12 @@ impl Plugin for UiPlugin {
         .add_systems(
             Update,
             (
-                update_inning_text,
-                update_score_text,
+                (
+                    hud::track_hud_score,
+                    (update_inning_text, update_score_text, update_count_dots),
+                )
+                    .chain(),
                 update_wind_text,
-                update_count_dots,
                 update_meter_bar,
                 update_base_ring,
                 update_duel_panels,
