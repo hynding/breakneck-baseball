@@ -1,5 +1,11 @@
 //! Main menu and game-over screens.
 //!
+//! The menu is a console-style title screen: a side panel over the live park
+//! (`field::MenuBackdrop` builds it, `camera::title` flies its lap), with the
+//! logo in the display face (`ui::DisplayFont`), the ways to play as large
+//! tiles and the options as a compact GAME SETUP list. The real app boots
+//! to a "PRESS START" title card first ([`TitleSplash`]).
+//!
 //! The menu gates entry into [`GameState::Playing`]: the player picks a mode
 //! (1 player vs CPU, or 2 players), a field variant (**F**), and a theme
 //! (**T**), or **3** starts/continues a short season against the CPU
@@ -19,7 +25,7 @@ use crate::game::input::{ActiveDevice, Controllers, StickLatch, assign_controlle
 use crate::game::season_mode::{self, SeasonGame};
 use crate::game::settings::{Settings, SettingsOpen};
 use crate::game::theme::Theme;
-use crate::game::ui::{OverlayPaint, overlay_card, overlay_root, z};
+use crate::game::ui::{DisplayFont, KeepAliveUi, OverlayPaint, overlay_root, z};
 use crate::game::variant::{self, FieldSpec, Ruleset};
 use crate::game::{GameConfig, GameMode, GameState, ScoreBoard};
 
@@ -73,6 +79,35 @@ enum CycleAction {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MenuUpdateSet;
 
+/// The title card ("PRESS START") the app boots to, before the menu.
+///
+/// Off by default — the lib is every test harness's plugin, and a harness
+/// drives the menu straight from boot — and switched on by the real app in
+/// `main.rs`. While it is up, the menu's own controls are inert and the
+/// first press of anything ([`dismiss_title`]) brings the menu in; the
+/// direct launch keys (**1** / **2** / **3**) still start a game from it.
+/// Only the boot shows it: coming back from a game lands on the menu.
+#[derive(Resource, Debug, Default)]
+pub struct TitleSplash {
+    pub up: bool,
+}
+
+impl TitleSplash {
+    /// The title card, up.
+    pub fn shown() -> Self {
+        Self { up: true }
+    }
+}
+
+/// Run condition: the title card is not up.
+fn title_down(splash: Res<TitleSplash>) -> bool {
+    !splash.up
+}
+
+/// The title card's pulsing prompt.
+#[derive(Component)]
+struct PressStartPrompt;
+
 /// The line that shows how many controllers are connected.
 #[derive(Component)]
 struct ControllerStatus;
@@ -97,6 +132,7 @@ impl Plugin for MenuPlugin {
         // spawn was immediately torn down by the change-tick catch-up
         // rebuild on the same entry).
         app.init_resource::<MenuCursor>()
+            .init_resource::<TitleSplash>()
             .add_systems(OnExit(GameState::MainMenu), despawn::<MenuUi>)
             .add_systems(
                 Update,
@@ -106,15 +142,22 @@ impl Plugin for MenuPlugin {
                     // the menu through the settings overlay. The chain makes
                     // same-frame hotkey+tap deterministic and lets the one
                     // rebuild system run after every mutator.
-                    cycle_options.run_if(crate::game::settings::settings_closed),
+                    cycle_options
+                        .run_if(crate::game::settings::settings_closed)
+                        .run_if(title_down),
                     menu_select.run_if(crate::game::settings::settings_closed),
-                    menu_navigate.run_if(crate::game::settings::settings_closed),
+                    menu_navigate
+                        .run_if(crate::game::settings::settings_closed)
+                        .run_if(title_down),
                     // NOT run_if-gated: a skipped system's change ticks
                     // freeze, so a press held through the settings overlay
                     // would fire the frame the screen closed. Running every
                     // frame keeps `Changed<Interaction>` current; the
                     // in-body open check discards overlay-covered presses.
                     menu_tap,
+                    // After every reader, so the press that clears the title
+                    // card does nothing else on the menu it reveals.
+                    dismiss_title,
                     // Gated closed: rebuild-per-edit under the covering
                     // overlay was invisible work, and a skipped system's
                     // frozen ticks make the catch-up fire exactly once on
@@ -125,6 +168,7 @@ impl Plugin for MenuPlugin {
                     // painted the same frame instead of rendering blank
                     // once — the guarantee the old OnEnter spawn provided.
                     update_controller_status,
+                    pulse_press_start,
                 )
                     .chain()
                     .in_set(MenuUpdateSet)
@@ -143,7 +187,16 @@ impl Plugin for MenuPlugin {
 
 /// Builds the full menu tree. Called by [`rebuild_menu_on_change`] when the
 /// tree is missing (menu entry) and whenever a displayed value changes (the
-/// old tree is despawned first).
+/// old tree is despawned first). With the [`TitleSplash`] up it builds the
+/// title card instead.
+///
+/// The layout is a console sports title screen: the park the menu has
+/// picked is live behind it (`field::MenuBackdrop`, with the camera on its
+/// lap), and the menu is a side panel over it — the logo in the display
+/// face, the three ways to play as large tiles, then a compact GAME SETUP
+/// list of option rows (label left, value right), and the device's
+/// controls at the foot.
+#[allow(clippy::too_many_arguments)]
 fn build_menu(
     commands: &mut Commands,
     config: &GameConfig,
@@ -151,116 +204,173 @@ fn build_menu(
     settings: &Settings,
     cursor: usize,
     device: ActiveDevice,
+    splash: bool,
+    display: &DisplayFont,
 ) {
     let ui = &theme.ui;
+    if splash {
+        build_title_card(commands, ui, device, display);
+        return;
+    }
     // Rows are numbered in spawn order; `focused` marks the cursor's row.
     let mut rows = (0..).map(MenuRow);
     let focused = |row: MenuRow| device != ActiveDevice::Touch && row.0 == cursor;
+    // The panel's ink: the theme's card colour, opaque enough to read over
+    // a bright day sky.
+    let ink = ui.panel_bg.with_alpha(1.0);
 
     commands
-        .spawn((
-            MenuUi,
-            // Rebuilt on every press, so it exists only while visible —
-            // `Opaque` chrome (see `ui::OverlayPaint`).
-            overlay_root(z::MENU, OverlayPaint::Opaque, ui),
-        ))
+        .spawn((MenuUi, title_root(ui, 0.12)))
         .with_children(|screen| {
             screen
-                // No row gap: the rows carry it as padding (see
-                // `row_node`), so the card's width and height are all
-                // tappable; the other lines' margins keep the old spacing.
-                .spawn(overlay_card(
-                    OverlayPaint::Opaque,
-                    Vec2::new(44.0, 30.0),
-                    0.0,
-                    ui,
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        height: Val::Percent(100.0),
+                        // A side panel in landscape; the whole width of a
+                        // portrait phone (the UI scale makes that 480 px).
+                        width: Val::Percent(100.0),
+                        max_width: Val::Px(PANEL_WIDTH_PX),
+                        padding: UiRect {
+                            left: Val::Px(26.0),
+                            right: Val::Px(26.0),
+                            top: Val::Px(22.0),
+                            bottom: Val::Px(14.0),
+                        },
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Stretch,
+                        border: UiRect::right(Val::Px(3.0)),
+                        ..default()
+                    },
+                    BackgroundColor(ui.panel_bg.with_alpha(PANEL_ALPHA)),
+                    BorderColor::all(ui.accent),
                 ))
-                .with_children(|card| {
-                    card.spawn((
-                        Text::new("BREAKNECK BASEBALL"),
-                        TextFont {
-                            font_size: 48.0,
-                            ..default()
-                        },
+                .with_children(|panel| {
+                    // ── Logo ──
+                    panel.spawn((
+                        Text::new("BREAKNECK"),
+                        display.at(64.0),
                         TextColor(ui.accent),
-                        TextLayout::new_with_justify(Justify::Center),
+                        TextShadow {
+                            offset: Vec2::new(3.0, 4.0),
+                            color: Color::srgba(0.0, 0.0, 0.0, 0.7),
+                        },
                         Node {
-                            margin: UiRect::bottom(Val::Px(ROW_GAP_PX)),
+                            margin: UiRect::bottom(Val::Px(-12.0)),
                             ..default()
                         },
                     ));
-                    card.spawn((
-                        Text::new("backyard arcade baseball"),
-                        TextFont {
-                            font_size: 15.0,
+                    panel
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(10.0),
+                            margin: UiRect::bottom(Val::Px(14.0)),
                             ..default()
-                        },
-                        TextColor(ui.text_dim),
-                        Node {
-                            margin: UiRect::bottom(Val::Px(10.0 + ROW_GAP_PX / 2.0)),
-                            ..default()
-                        },
-                    ));
+                        })
+                        .with_children(|line| {
+                            line.spawn((
+                                Text::new("BASEBALL"),
+                                display.at(30.0),
+                                TextColor(ui.text_primary),
+                            ));
+                            line.spawn((
+                                Node {
+                                    flex_grow: 1.0,
+                                    height: Val::Px(3.0),
+                                    ..default()
+                                },
+                                BackgroundColor(ui.accent),
+                            ));
+                        });
 
-                    for (line, action) in [
+                    // ── The ways to play: large tiles ──
+                    for (line, subtitle, action) in [
                         (
-                            "1   One Player  (vs CPU)",
+                            "1   One Player",
+                            "vs the CPU".to_string(),
                             MenuAction::Start(GameMode::OnePlayer),
                         ),
-                        ("2   Two Players", MenuAction::Start(GameMode::TwoPlayers)),
+                        (
+                            "2   Two Players",
+                            "head to head on one screen".to_string(),
+                            MenuAction::Start(GameMode::TwoPlayers),
+                        ),
+                        // The season tile carries the stored season's
+                        // progress as its subtitle.
+                        (
+                            "3   Season",
+                            season_mode::menu_status(settings),
+                            MenuAction::StartSeason,
+                        ),
                     ] {
                         let row = rows.next().expect("unbounded row counter");
-                        card.spawn((
-                            Button,
-                            action,
-                            row,
-                            Text::new(row_label(line, focused(row), device)),
-                            TextFont {
-                                font_size: 23.0,
-                                ..default()
-                            },
-                            TextColor(if focused(row) {
-                                ui.accent
-                            } else {
-                                ui.text_primary
-                            }),
-                            row_node(),
-                        ));
+                        let on = focused(row);
+                        // A container, not a bare Text: the tile's padding
+                        // and accent edge need a box of their own.
+                        panel
+                            .spawn((
+                                Button,
+                                action,
+                                row,
+                                Node {
+                                    align_self: AlignSelf::Stretch,
+                                    flex_direction: FlexDirection::Column,
+                                    padding: UiRect {
+                                        left: Val::Px(14.0),
+                                        right: Val::Px(12.0),
+                                        top: Val::Px(3.0),
+                                        bottom: Val::Px(6.0),
+                                    },
+                                    margin: UiRect::bottom(Val::Px(5.0)),
+                                    border: UiRect::left(Val::Px(5.0)),
+                                    border_radius: BorderRadius::all(Val::Px(4.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(if on {
+                                    ui.accent
+                                } else {
+                                    Color::srgba(1.0, 1.0, 1.0, 0.07)
+                                }),
+                                BorderColor::all(if on {
+                                    ui.text_primary
+                                } else {
+                                    ui.accent.with_alpha(0.55)
+                                }),
+                            ))
+                            .with_children(|tile| {
+                                tile.spawn((
+                                    Text::new(row_label(line, on, device)),
+                                    display.at(28.0),
+                                    TextColor(if on { ink } else { ui.text_primary }),
+                                ));
+                                tile.spawn((
+                                    Text::new(subtitle),
+                                    TextFont {
+                                        font_size: 13.0,
+                                        ..default()
+                                    },
+                                    TextColor(if on { ink.with_alpha(0.8) } else { ui.text_dim }),
+                                ));
+                            });
                     }
 
-                    // The season line: a launch row like the two above, with
-                    // the stored season's progress as its accent value.
-                    let row = rows.next().expect("unbounded row counter");
-                    card.spawn((
-                        Button,
-                        MenuAction::StartSeason,
-                        row,
-                        Text::new(format!(
-                            "{}   ",
-                            row_label("3   Season", focused(row), device)
-                        )),
-                        TextFont {
-                            font_size: 23.0,
-                            ..default()
-                        },
-                        TextColor(if focused(row) {
-                            ui.accent
-                        } else {
-                            ui.text_primary
-                        }),
-                        row_node(),
-                    ))
-                    .with_child((
-                        TextSpan::new(season_mode::menu_status(settings)),
-                        TextFont {
-                            font_size: 17.0,
-                            ..default()
-                        },
+                    // ── Game setup: compact option rows ──
+                    panel.spawn((
+                        Text::new("GAME SETUP"),
+                        display.at(19.0),
                         TextColor(ui.text_dim),
+                        Node {
+                            margin: UiRect {
+                                top: Val::Px(8.0),
+                                bottom: Val::Px(3.0),
+                                ..default()
+                            },
+                            ..default()
+                        },
                     ));
-
-                    // Option lines: dim key/label, accent value. Each is a
-                    // Button so touch (and mouse) can cycle it directly.
                     for (label, value, action) in [
                         (
                             "F   Field",
@@ -310,99 +420,249 @@ fn build_menu(
                         ("S   Settings", "open".to_string(), MenuAction::OpenSettings),
                     ] {
                         let row = rows.next().expect("unbounded row counter");
-                        card.spawn((
-                            Button,
-                            action,
-                            row,
-                            Text::new(format!("{}   ", row_label(label, focused(row), device))),
-                            TextFont {
-                                font_size: 19.0,
-                                ..default()
-                            },
-                            TextColor(if focused(row) {
-                                ui.text_primary
-                            } else {
-                                ui.text_dim
-                            }),
-                            row_node(),
-                        ))
-                        .with_child((
-                            TextSpan::new(value),
-                            TextFont {
-                                font_size: 19.0,
-                                ..default()
-                            },
-                            TextColor(ui.accent),
-                        ));
+                        let on = focused(row);
+                        // Left/Right step an option, so a focused one shows
+                        // the arrows; Settings only opens.
+                        let arrows = on && matches!(action, MenuAction::Cycle(_));
+                        panel
+                            .spawn((Button, action, row, row_node(on, ui)))
+                            .with_children(|r| {
+                                r.spawn((
+                                    Text::new(row_label(label, on, device)),
+                                    TextFont {
+                                        font_size: OPTION_FONT_PX,
+                                        ..default()
+                                    },
+                                    TextColor(if on { ui.text_primary } else { ui.text_dim }),
+                                ));
+                                r.spawn((
+                                    Text::new(""),
+                                    TextFont {
+                                        font_size: OPTION_FONT_PX,
+                                        ..default()
+                                    },
+                                ))
+                                .with_children(|v| {
+                                    let arrow = |s: &str| {
+                                        (
+                                            TextSpan::new(if arrows { s } else { "" }),
+                                            TextFont {
+                                                font_size: OPTION_FONT_PX,
+                                                ..default()
+                                            },
+                                            TextColor(ui.text_dim),
+                                        )
+                                    };
+                                    v.spawn(arrow("< "));
+                                    v.spawn((
+                                        TextSpan::new(value),
+                                        TextFont {
+                                            font_size: OPTION_FONT_PX,
+                                            ..default()
+                                        },
+                                        TextColor(ui.accent),
+                                    ));
+                                    v.spawn(arrow(" >"));
+                                });
+                            });
                     }
 
-                    card.spawn((
+                    // ── Foot: who is connected, and this device's controls ──
+                    panel.spawn(Node {
+                        flex_grow: 1.0,
+                        min_height: Val::Px(8.0),
+                        ..default()
+                    });
+                    panel.spawn((
                         ControllerStatus,
                         Text::new(""),
                         TextFont {
-                            font_size: 15.0,
+                            font_size: 12.0,
                             ..default()
                         },
                         TextColor(ui.count_ball),
                         Node {
-                            margin: UiRect::top(Val::Px(10.0 + ROW_GAP_PX / 2.0)),
+                            margin: UiRect::bottom(Val::Px(4.0)),
                             ..default()
                         },
                     ));
-                    card.spawn((
+                    panel.spawn((
                         Text::new(controls_hint(device)),
                         TextFont {
-                            // 15 px primary, not 13 px dim: this block is
-                            // the only place the controls are documented
-                            // before play (TODO 75).
-                            font_size: 15.0,
+                            // Primary ink, not dim: this block is the only
+                            // place the controls are documented before play
+                            // (TODO 75).
+                            font_size: 12.0,
                             ..default()
                         },
-                        TextColor(ui.text_primary),
-                        TextLayout::new_with_justify(Justify::Center),
+                        TextColor(ui.text_primary.with_alpha(0.85)),
+                        TextLayout::new_with_justify(Justify::Left),
+                    ));
+                });
+
+            version_tag(screen, ui);
+        });
+}
+
+/// The menu panel's widest (UI px): narrow enough to leave most of a
+/// landscape screen to the park. A portrait phone is only 480 px wide at
+/// its UI scale (`ui::fit_ui_scale`), and the panel takes all of it.
+const PANEL_WIDTH_PX: f32 = 480.0;
+/// How solid the panel is over the park.
+const PANEL_ALPHA: f32 = 0.86;
+/// The option rows' type size.
+const OPTION_FONT_PX: f32 = 15.0;
+
+/// The full-screen root both title trees hang from: a light veil over the
+/// park, so the panel and logo read on any sky.
+fn title_root(ui: &crate::game::theme::UiTheme, veil: f32) -> impl Bundle {
+    let (tier, mut node, _) = overlay_root(z::MENU, OverlayPaint::Opaque, ui);
+    node.align_items = AlignItems::Stretch;
+    node.justify_content = JustifyContent::FlexStart;
+    (
+        tier,
+        node,
+        // Not the overlay scrim: the park behind is the point. A real
+        // (non-zero) alpha, and kept extracting on wasm, where a
+        // near-transparent root that nothing repaints stops rendering its
+        // subtree (`ui::KeepAliveUi`).
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, veil)),
+        KeepAliveUi,
+    )
+}
+
+/// The build identifier in the corner, so bug reports can name a version.
+/// Top right: the foot of a portrait phone's full-width panel is the
+/// controls hint, and the logo leaves the top-right corner free.
+fn version_tag(screen: &mut ChildSpawnerCommands, ui: &crate::game::theme::UiTheme) {
+    screen.spawn((
+        Text::new(concat!("v", env!("CARGO_PKG_VERSION"))),
+        TextFont {
+            font_size: 12.0,
+            ..default()
+        },
+        TextColor(ui.text_dim),
+        Node {
+            position_type: PositionType::Absolute,
+            right: Val::Px(10.0),
+            top: Val::Px(8.0),
+            ..default()
+        },
+    ));
+}
+
+/// The title card the game boots to (when the app shows one — see
+/// [`TitleSplash`]): the logo large over the park and a pulsing prompt for
+/// this device. Any press moves on to the menu ([`dismiss_title`]).
+fn build_title_card(
+    commands: &mut Commands,
+    ui: &crate::game::theme::UiTheme,
+    device: ActiveDevice,
+    display: &DisplayFont,
+) {
+    let shadow = TextShadow {
+        offset: Vec2::new(4.0, 6.0),
+        color: Color::srgba(0.0, 0.0, 0.0, SHADOW_ALPHA),
+    };
+    commands
+        .spawn((MenuUi, title_root(ui, 0.22)))
+        .with_children(|screen| {
+            screen
+                .spawn(Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                })
+                .with_children(|col| {
+                    col.spawn((
+                        Text::new("BREAKNECK"),
+                        display.at(118.0),
+                        TextColor(ui.accent),
+                        shadow,
                         Node {
-                            margin: UiRect::top(Val::Px(ROW_GAP_PX)),
+                            margin: UiRect::bottom(Val::Px(-22.0)),
+                            ..default()
+                        },
+                    ));
+                    col.spawn((
+                        Text::new("BASEBALL"),
+                        display.at(50.0),
+                        TextColor(ui.text_primary),
+                        shadow,
+                    ));
+                    col.spawn((
+                        Node {
+                            width: Val::Px(220.0),
+                            height: Val::Px(3.0),
+                            margin: UiRect::vertical(Val::Px(14.0)),
+                            ..default()
+                        },
+                        BackgroundColor(ui.accent),
+                    ));
+                    col.spawn((
+                        PressStartPrompt,
+                        Text::new(press_start_label(device)),
+                        display.at(30.0),
+                        TextColor(ui.text_primary),
+                        shadow,
+                        Node {
+                            margin: UiRect::top(Val::Px(70.0)),
                             ..default()
                         },
                     ));
                 });
-
-            // Build identifier so bug reports can name a version.
-            screen.spawn((
-                Text::new(concat!("v", env!("CARGO_PKG_VERSION"))),
-                TextFont {
-                    font_size: 12.0,
-                    ..default()
-                },
-                TextColor(ui.text_dim),
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: Val::Px(10.0),
-                    bottom: Val::Px(8.0),
-                    ..default()
-                },
-            ));
+            version_tag(screen, ui);
         });
 }
 
-/// The spacing between menu lines (tightened from 13 when the weather and
-/// fence rows joined, so the card still fits a 720 px-tall window).
-const ROW_GAP_PX: f32 = 8.0;
+/// The title card's prompt for the device in hand.
+fn press_start_label(device: ActiveDevice) -> &'static str {
+    match device {
+        ActiveDevice::Gamepad => "PRESS START",
+        ActiveDevice::Keyboard => "PRESS ENTER",
+        ActiveDevice::Touch => "TAP TO START",
+    }
+}
 
-/// A tappable menu line's layout: the card's full width, with the line
-/// spacing split above and below as padding, so a tap anywhere on the
-/// card's list lands on the nearest line instead of a dead gap — on a
-/// phone the lines are only a few millimetres tall.
-fn row_node() -> (Node, TextLayout) {
+/// A GAME SETUP row's layout: the panel's full width, label left and value
+/// right, with the line spacing as padding so a tap anywhere on the list
+/// lands on the nearest row instead of a dead gap — on a phone the rows
+/// are only a few millimetres tall. The focused row is lit with an accent
+/// edge.
+fn row_node(focused: bool, ui: &crate::game::theme::UiTheme) -> impl Bundle {
     (
         Node {
             align_self: AlignSelf::Stretch,
-            padding: UiRect::vertical(Val::Px(ROW_GAP_PX / 2.0)),
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            padding: UiRect {
+                left: Val::Px(10.0),
+                right: Val::Px(10.0),
+                top: Val::Px(ROW_GAP_PX / 2.0),
+                bottom: Val::Px(ROW_GAP_PX / 2.0),
+            },
+            border: UiRect::left(Val::Px(3.0)),
             ..default()
         },
-        TextLayout::new_with_justify(Justify::Center),
+        BackgroundColor(if focused {
+            Color::srgba(1.0, 1.0, 1.0, 0.12)
+        } else {
+            Color::srgba(1.0, 1.0, 1.0, 0.02)
+        }),
+        BorderColor::all(if focused {
+            ui.accent
+        } else {
+            Color::srgba(1.0, 1.0, 1.0, 0.0)
+        }),
     )
 }
+
+/// The spacing between GAME SETUP rows, carried as their padding.
+const ROW_GAP_PX: f32 = 6.0;
 
 /// A row's label for the active device: the leading hotkey column ("F   ")
 /// is a keyboard instruction, so other devices drop it; a cursor marker
@@ -429,7 +689,7 @@ fn controls_hint(device: ActiveDevice) -> String {
             "D-pad / stick: move   A: choose   Left/Right: change\nStart: play   Select: settings   B: back\nIn play: stick to aim, A to pitch or swing\n{RUNNER}"
         ),
         ActiveDevice::Keyboard => format!(
-            "1 / 2: play   3: season   F I T D W N O G L: change options   S: settings\nArrows + Enter also move and choose\nIn play: WASD + Space (P1), Arrows + Right-Ctrl (P2)\n{RUNNER}{}",
+            "1 2 3: play  F I T D W N O G L: options  S: settings\nArrows + Enter also move and choose\nIn play: WASD + Space (P1), Arrows + Right-Ctrl (P2)\n{RUNNER}{}",
             creator_hint()
         ),
         ActiveDevice::Touch => {
@@ -530,6 +790,8 @@ fn rebuild_menu_on_change(
     settings: Res<Settings>,
     cursor: Res<MenuCursor>,
     device: Res<ActiveDevice>,
+    splash: Res<TitleSplash>,
+    display: Res<DisplayFont>,
     mut commands: Commands,
 ) {
     // The missing-tree build is unconditional — even a pending transition
@@ -546,12 +808,23 @@ fn rebuild_menu_on_change(
                 || theme.is_changed()
                 || settings.is_changed()
                 || cursor.is_changed()
-                || device.is_changed()))
+                || device.is_changed()
+                || splash.is_changed()
+                || display.is_changed()))
     {
         return;
     }
     crate::game::despawn_all(&mut commands, &menu_q);
-    build_menu(&mut commands, &config, &theme, &settings, cursor.0, *device);
+    build_menu(
+        &mut commands,
+        &config,
+        &theme,
+        &settings,
+        cursor.0,
+        *device,
+        splash.up,
+        &display,
+    );
 }
 
 /// Everything launching a game mutates, bundled so `menu_select` and
@@ -745,10 +1018,11 @@ fn menu_tap(
     mut theme: ResMut<Theme>,
     mut open: ResMut<SettingsOpen>,
     mut cursor: ResMut<crate::game::settings::SettingsCursorRow>,
+    splash: Res<TitleSplash>,
     mut launch: StartGame,
 ) {
-    if open.0 {
-        // The settings overlay is up: observe (and thereby consume) this
+    if open.0 || splash.up {
+        // The settings overlay (or the title card) is up: observe (and thereby consume) this
         // frame's interaction changes, but act on none of them.
         return;
     }
@@ -808,6 +1082,55 @@ fn menu_tap(
         }
     }
 }
+
+/// Any press — a key, a pad button, a tap or click — clears the title card
+/// and brings the menu in. Chained after every menu reader, which skip (or
+/// discard) input while the card is up, so the clearing press acts on
+/// nothing underneath.
+fn dismiss_title(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
+    touches: Res<Touches>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut splash: ResMut<TitleSplash>,
+) {
+    if !splash.up {
+        return;
+    }
+    let pressed = keyboard.get_just_pressed().next().is_some()
+        || pads.iter().any(|p| p.get_just_pressed().next().is_some())
+        || crate::game::input::pointer_pressed(&touches, &mouse);
+    if pressed {
+        splash.up = false;
+    }
+}
+
+/// Breathes the title card's prompt in and out (real time, so it pulses
+/// at the same pace whatever the game clock does). Derived from the clock
+/// each frame — no timer resource ticking beside the rendered text, which
+/// stalls its extraction on WebGL2 (wasm-ui-and-present skill).
+fn pulse_press_start(
+    time: Res<Time<Real>>,
+    theme: Res<Theme>,
+    mut prompts: Query<(&mut TextColor, &mut TextShadow), With<PressStartPrompt>>,
+) {
+    let wave = 0.5 + 0.5 * (time.elapsed_secs() * PULSE_RATE).sin();
+    let alpha = 0.35 + 0.65 * wave;
+    for (mut color, mut shadow) in &mut prompts {
+        crate::game::ui::set_color_if_neq(&mut color, theme.ui.text_primary.with_alpha(alpha));
+        // The shadow fades with the face, or it stands alone as a ghost.
+        let faded = shadow.color.with_alpha(SHADOW_ALPHA * alpha * alpha);
+        if shadow.color != faded {
+            shadow.color = faded;
+        }
+    }
+}
+
+/// The title card's drop-shadow strength.
+const SHADOW_ALPHA: f32 = 0.7;
+
+/// The prompt's pulse (radians per second): about one breath a second.
+const PULSE_RATE: f32 = 5.0;
 
 // ── Game over ─────────────────────────────────────────────────────────────────
 

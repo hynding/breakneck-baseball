@@ -67,5 +67,6 @@ mod skeletal_switch;
 mod surfaces;
 mod swing_startup;
 mod time_of_day;
+mod title_screen;
 mod touch_pipeline;
 mod walkup;

@@ -54,7 +54,10 @@ python3 -m venv /tmp/bpyenv && /tmp/bpyenv/bin/pip install bpy==5.2.4
 
 ## Adding an animation
 
-1. Author a new Blender action in `tools/build_player.py`, rebuild + export (pair above).
+1. Author a new Blender action, rebuild + export (pair above). Simple limb swings are FK keys in
+   `tools/build_player.py`'s `CLIPS`; anything with planted feet, bent knees, both hands on the
+   bat or the head on the pitcher is a target pose in `tools/posed_clips.py` (`POSED`), IK-solved
+   and baked to FK at build time. Leg signs: thigh forward is -rx, knee bend is +rx.
 2. Add an `AnimClip` variant and a `CLIP_TABLE` row.
 3. Let the compiler walk you through the rest — `duration()`/`limb_pose()` are exhaustive
    matches with no wildcard arm (plus `looping()` if the clip loops).

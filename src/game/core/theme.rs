@@ -148,6 +148,9 @@ pub struct UiTheme {
 pub struct PlayerTemplate {
     pub jersey: Color,
     pub cap: Color,
+    /// Uniform pants (glTF rigs): home whites, road greys. Socks and belt
+    /// take `cap`.
+    pub pants: Color,
     pub skin: Color,
     pub bat: Color,
 }
@@ -215,6 +218,8 @@ impl ThemeId {
                 home: PlayerTemplate {
                     jersey: Color::srgb(0.22, 0.42, 0.9),
                     cap: Color::srgb(0.08, 0.14, 0.38),
+                    // Home whites, a touch warm so they don't blow out.
+                    pants: Color::srgb(0.90, 0.89, 0.85),
                     skin: Color::srgb(0.87, 0.67, 0.5),
                     bat: Color::srgb(0.72, 0.5, 0.28),
                 },
@@ -224,6 +229,8 @@ impl ThemeId {
                     // broadcast distance (TODO 82).
                     jersey: Color::srgb(0.74, 0.13, 0.12),
                     cap: Color::srgb(0.4, 0.06, 0.06),
+                    // Road greys.
+                    pants: Color::srgb(0.62, 0.63, 0.66),
                     skin: Color::srgb(0.87, 0.67, 0.5),
                     bat: Color::srgb(0.72, 0.5, 0.28),
                 },
@@ -284,12 +291,14 @@ impl ThemeId {
                 home: PlayerTemplate {
                     jersey: Color::srgb(0.1, 0.85, 0.95),
                     cap: Color::srgb(0.02, 0.2, 0.3),
+                    pants: Color::srgb(0.85, 0.88, 0.92),
                     skin: Color::srgb(0.8, 0.7, 0.62),
                     bat: Color::srgb(0.15, 0.15, 0.2),
                 },
                 away: PlayerTemplate {
                     jersey: Color::srgb(1.0, 0.2, 0.72),
                     cap: Color::srgb(0.3, 0.02, 0.2),
+                    pants: Color::srgb(0.32, 0.33, 0.38),
                     skin: Color::srgb(0.8, 0.7, 0.62),
                     bat: Color::srgb(0.15, 0.15, 0.2),
                 },

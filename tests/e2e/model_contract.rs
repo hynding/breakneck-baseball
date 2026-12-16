@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 use breakneck_baseball::game::model_assets::{
     ATTACH_BONES, BAT_MATERIAL, CAP_MATERIAL, CLIP_TABLE, GLOVE_MATERIAL, JERSEY_MATERIAL,
-    MAX_BONES, MAX_GLB_BYTES, MAX_TRIANGLES, PLAYER_GLB, SKIN_MATERIAL,
+    MAX_BONES, MAX_GLB_BYTES, MAX_TRIANGLES, PANTS_MATERIAL, PLAYER_GLB, SKIN_MATERIAL,
+    TRIM_MATERIAL,
 };
 
 #[test]
@@ -43,6 +44,8 @@ fn player_glb_satisfies_contract() {
         BAT_MATERIAL,
         SKIN_MATERIAL,
         GLOVE_MATERIAL,
+        PANTS_MATERIAL,
+        TRIM_MATERIAL,
     ] {
         assert!(
             material_names.iter().any(|n| n == material),

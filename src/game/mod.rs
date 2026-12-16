@@ -360,6 +360,10 @@ impl Plugin for GamePlugin {
             // tear the scene down once the game is over. Pausing stays inside
             // Playing ⇄ Paused and touches neither.
             .add_systems(game_start(), reset_scoreboard)
+            // The menu's title backdrop (`field::MenuBackdrop`) is a scene
+            // of gameplay entities: it goes on the way out, before
+            // `game_start()` spawns the game's own (OnExit runs first).
+            .add_systems(OnExit(GameState::MainMenu), cleanup_gameplay)
             .add_systems(
                 OnTransition {
                     exited: GameState::Playing,
