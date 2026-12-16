@@ -48,6 +48,8 @@ blender --background assets-src/player.blend --python tools/export_glb.py # expo
 Release web build: `--profile wasm-release` (size-optimized); the wasm-bindgen input path becomes
 `target/wasm32-unknown-unknown/wasm-release/`. The `/run-web` skill packages build-and-serve.
 The Blender pair always runs in that order — never hand-export from the GUI (see Invariants).
+No `blender` binary (cloud containers)? The same pair runs on PyPI `bpy` 5.2.4; the
+`rigs-and-animation` skill has the commands.
 
 ## Layer map
 

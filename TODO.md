@@ -12,6 +12,7 @@ needs a human (11, 33) or is a deliberate non-action (98).
 | Item | Work | Done when |
 |---|---|---|
 | 29 · sim slowdown | Headless sim ~72% slower since Bevy 0.15. Levers 1 and 2 shipped (TADA 108): frame 2.5 → 1.82 ms, `balance_sim` ~450 → 299 s, lever 3 ruled out. What remains is engine-level: ~52% of the frame is executor overhead across ~380 system runs. Details in `docs/agent/BEVY-UPGRADE-ASSESSMENT.md` | Re-profiled on 0.18 (2026-11-20): 1.72 ms/frame with skeletal sampling skipped (1.82 on 0.17), 1.86 with it. Re-profile after the 0.19 step; close when the per-frame cost is within ~20% of 0.15's or attributed to the engine |
+| 111 · scoreboard | Confirm the stadium scoreboard updates past T1 OUT 0 after TADA 110 | `/run-web` screenshots of the outfield board in two different innings show different text |
 | 78 · remainder | Pause-board height cap for < 530 px viewports | `/run-web` screenshot at a 400 px-tall viewport shows the whole board; `cargo test --test e2e pause_subs::` green |
 
 ## Test-suite gaps
@@ -329,3 +330,23 @@ beats are ≤1 s. Order: 100 → 101 → 102 → 103 → 104.
     or `walkup_secs` without a `balance_sim` run.
     *Done 2026-09-17 — see TADA 101: (a) shipped; (b) not needed, the reseeded draws land
     mid-band (K% 15.8 / runs 3.71 / HR 2.14) and are identical at a 1.8 s and a 2.2 s hold.*
+
+## QA play test 2026-12-16 (open findings)
+
+From the 3-inning 1P play test (report: https://claude.ai/artifact/NEyWi2KnLzCVr6VdqQyxUQ). The
+ship-blockers shipped in TADA 110; these remain.
+
+111. [ ] high verification — Confirm in a browser that the stadium scoreboard now updates past
+    T1 OUT 0 (TADA 110's texture re-bind is compile-checked only).
+112. [ ] polish runners — Runners stop dead and snap 90° at each bag (`animation::locomote`); round
+    the bag on a turn instead. (Steve's "ran straight through 2nd" was not reproduced.)
+113. [ ] polish camera — Standard batting view crops the batter to his legs at some aspect ratios.
+114. [ ] polish HUD — The PITCHING controls legend shows while batting; steal controls are
+    explained differently in the legend, the pause dialog and the prompt.
+115. [ ] polish banners — PERFECT! fires on routine outs; the game-over screen is bare (no line
+    score or MVP).
+116. [ ] nice pace — The wipe plays before every batter; the contact prompt has no backing plate;
+    the pickoff shot is framed too wide.
+117. [ ] nice menus — 1P pause board lists the CPU's lineup; the GRAPHICS row wraps; a "1" press
+    was once ignored at the menu; a click on the title card skips the menu.
+118. [ ] nice balance — CPU pitchers walk a lot in short games (check BB% in `balance_sim`).
