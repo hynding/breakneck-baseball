@@ -119,10 +119,10 @@ STANCE_BASE = {
     "foot_r": (-0.37, 0.0),
     "knee_l": (0.42, -0.9, 0.5),
     "knee_r": (-0.33, -0.9, 0.5),
-    "hand": (-0.36, -0.08, 1.31),
+    "hand": (-0.19, -0.25, 1.32),
     "bat": (-0.4, 0.32, 0.86),
-    "elbow_l": (0.25, -0.8, 0.9),
-    "elbow_r": (-0.7, 0.05, 0.95),
+    "elbow_l": (0.15, -0.7, 0.75),
+    "elbow_r": (-0.6, 0.1, 0.95),
     "two_hands": 1.0,
     "fk": {},
 }
@@ -176,7 +176,7 @@ OPEN_BASE = pose(
     foot_r=(-0.45, -0.02),
     knee_l=(0.6, -0.7, 0.45),
     knee_r=(-0.42, -0.9, 0.4),
-    hand=(-0.33, -0.14, 1.16),
+    hand=(-0.17, -0.3, 1.15),
     bat=(-0.75, 0.3, 0.55),
     elbow_l=(0.2, -0.9, 0.7),
     elbow_r=(-0.75, -0.1, 0.75),
@@ -204,7 +204,7 @@ CLOSED_BASE = pose(
     foot_r=(-0.3, 0.02),
     knee_l=(0.3, -0.9, 0.5),
     knee_r=(-0.3, -0.9, 0.5),
-    hand=(-0.36, -0.04, 1.47),
+    hand=(-0.21, -0.22, 1.45),
     bat=(-0.1, 0.22, 0.97),
     elbow_l=(0.15, -0.8, 1.15),
     elbow_r=(-0.7, 0.1, 1.2),
@@ -230,7 +230,7 @@ WAGGLE_BASE = pose(
     spine=(0.18, -0.22, 0.0),
     foot_l=(0.4, 0.04),
     foot_r=(-0.38, 0.0),
-    hand=(-0.33, -0.04, 1.58),
+    hand=(-0.21, -0.2, 1.55),
     bat=(-0.15, -0.3, 0.75),
     elbow_l=(0.2, -0.8, 1.2),
     elbow_r=(-0.7, 0.2, 1.55),
@@ -323,8 +323,8 @@ def _swing():
                   look=PITCHER,
                   look_w=0.5,
                   knee_r=(0.3, -0.7, 0.5),
-                  hand=(0.24, -0.06, 1.48),
-                  bat=(-0.3, 0.75, -0.55),
+                  hand=(0.05, 0.2, 1.58),
+                  bat=(-0.6, 0.6, -0.3),
                   elbow_r=(0.0, -0.6, 1.3),
                   elbow_l=(0.6, 0.3, 1.3))
     k.append((0.8, finish))
@@ -383,7 +383,16 @@ def _bat_flip():
                  bat=(0.6, 0.3, 0.75),
                  elbow_r=(0.1, -0.9, 1.2),
                  fk={"UpperArm.L": (-0.6, 0.0, 1.0), "LowerArm.L": (-0.4, 0.0, 0.0)})
-    return [(0.0, start), (0.18, pose(start, two_hands=0.0)), (0.4, drop), (0.65, flick), (1.0, flick)]
+    # Bring the barrel back up over the front shoulder before the hands come
+    # down in front: straight from the wrap to the drop would pass the bat
+    # through the chest.
+    unwrap = pose(start,
+                  two_hands=0.0,
+                  hand=(0.22, -0.18, 1.55),
+                  bat=(0.0, 0.3, 1.0),
+                  fk={"UpperArm.L": (-0.3, 0.0, 0.5), "LowerArm.L": (-0.3, 0.0, 0.0)})
+    return [(0.0, start), (0.18, pose(start, two_hands=0.0)), (0.29, unwrap), (0.4, drop),
+            (0.65, flick), (1.0, flick)]
 
 
 # ── Crouches: feet planted, arms keep their FK keys ─────────────────────────
@@ -453,6 +462,12 @@ POSED = {
 
 # ── Solver ───────────────────────────────────────────────────────────────────
 
+# The arm bones are exported rotated 180 degrees about X (their local +Y runs
+# down the arm and +Z points back), so their IK pole angle is the legs'
+# negated. With the legs' -pi/2 every elbow bent AWAY from its pole: lead
+# elbows flared up level with the shoulder and back elbows folded up over it.
+ARM_POLE_ANGLE = math.pi / 2
+
 CONTROL_NAMES = ["CtlFoot.L", "CtlFoot.R", "CtlKnee.L", "CtlKnee.R", "CtlHand.R",
                  "CtlHand.L", "CtlBatTip", "CtlElbow.L", "CtlElbow.R", "CtlLook"]
 
@@ -466,19 +481,19 @@ def setup_controls(bpy, rig):
         ctl[name] = ob
     pbs = rig.pose.bones
 
-    def ik(bone, target, pole):
+    def ik(bone, target, pole, pole_angle=-math.pi / 2):
         c = pbs[bone].constraints.new("IK")
         c.target = ctl[target]
         c.pole_target = ctl[pole]
-        c.pole_angle = -math.pi / 2
+        c.pole_angle = pole_angle
         c.chain_count = 2
         return c
 
     cons = {
         "leg_l": ik("LowerLeg.L", "CtlFoot.L", "CtlKnee.L"),
         "leg_r": ik("LowerLeg.R", "CtlFoot.R", "CtlKnee.R"),
-        "arm_r": ik("LowerArm.R", "CtlHand.R", "CtlElbow.R"),
-        "arm_l": ik("LowerArm.L", "CtlHand.L", "CtlElbow.L"),
+        "arm_r": ik("LowerArm.R", "CtlHand.R", "CtlElbow.R", ARM_POLE_ANGLE),
+        "arm_l": ik("LowerArm.L", "CtlHand.L", "CtlElbow.L", ARM_POLE_ANGLE),
     }
     bat = pbs["Bat"].constraints.new("DAMPED_TRACK")
     bat.target = ctl["CtlBatTip"]
