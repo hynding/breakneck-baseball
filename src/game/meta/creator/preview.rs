@@ -7,7 +7,7 @@ use crate::game::Team;
 use crate::game::animation::{self, Playing};
 use crate::game::appearance::{CelebrationId, FidgetId, RosterDefs, StanceId};
 use crate::game::jersey::{self, JerseyAssets};
-use crate::game::model_assets::{GltfJerseyMesh, GltfPart, GltfTeamMaterials};
+use crate::game::model_assets::{GltfJerseyMesh, GltfTeamMaterials};
 use crate::game::player::{self, RigUnit};
 use crate::game::roster::Rosters;
 use crate::game::theme::Theme;
@@ -301,10 +301,7 @@ pub(super) fn retint_preview(
     let mut stack = vec![root];
     while let Some(entity) = stack.pop() {
         if let Ok((tag, mut material)) = jerseys.get_mut(entity) {
-            material.0 = match tag.part {
-                GltfPart::Jersey => mats.jersey(cs.team),
-                GltfPart::Cap => mats.cap(cs.team),
-            };
+            material.0 = mats.part(tag.part, cs.team);
         }
         if let Ok(children) = children_q.get(entity) {
             stack.extend(children.iter());

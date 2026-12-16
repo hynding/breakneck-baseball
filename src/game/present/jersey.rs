@@ -307,9 +307,12 @@ fn mount_jerseys_on_bones(
                 continue;
             };
             let (bone, translation, yaw) = match quad.face {
+                // The torso's back is at Z ≈ -0.11 here (a squared-off loft,
+                // `tools/build_player.py`), so -0.135 keeps the name and
+                // number close without z-fighting the jersey.
                 JerseyFace::Back => (
                     bones.spine,
-                    Vec3::new(0.0, 0.12, -0.16),
+                    Vec3::new(0.0, 0.12, -0.135),
                     std::f32::consts::PI,
                 ),
                 // 0.14 hugs the torso front (face at Z≈0.12): the old 0.16

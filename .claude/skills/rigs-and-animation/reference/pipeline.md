@@ -17,11 +17,20 @@ blender --background --python tools/build_player.py                       # (re)
 blender --background assets-src/player.blend --python tools/export_glb.py # export -> src/game/models/player.glb
 ```
 
-The model is still deliberately low-poly (about 1,300 of the 5,000-triangle budget): box torso, a
-sphere head with two eyes and a nose, a cap crown with a rounded brim tipped down, cylinder limbs
-with sphere hands, box shoes, and a mitt on the left hand. The mitt (`Glove`) is shown on defense
-rigs only, the way the `Bat` submesh is shown on the plate batter only. `Glove`, `Shoe` and `Face`
-are fixed colours. Hands and nose wear `Skin`, so the per-player skin tint covers them.
+The model is a smooth-shaded athlete in a classic uniform (about 4,300 of the 5,000-triangle
+budget), built from lofted elliptical tubes and ellipsoids in `tools/build_player.py`: a tapered,
+squared-off jersey torso tucked into belted pants that end below the knee over high socks, sleeves
+over bare arms with shaped forearms and hands, cleats, a neck, an ellipsoid skull with jaw, ears,
+eyes, brows, nose, mouth and short hair, a domed cap with button and curved brim, a tapered bat
+with a knob, and a pocketed mitt on the left hand. Every part is still rigid-weighted to one of the
+original 13 bones (overlapping at the joints), so the authored clips are unchanged. The mitt
+(`Glove`) is shown on defense rigs only, the way the `Bat` submesh is shown on the plate batter
+only. Recolouring: `JerseyBody`/`Cap` take the team colours, `Pants` the side's pants colour
+(`PlayerTemplate::pants`: home whites, road greys; umpires charcoal), `Trim` (socks, belt) the
+team's cap colour, and `Skin` the per-player tone. `Glove`, `Shoe`, `Hair` and `Face` are fixed.
+Gear props in `src/game/meta/gear.rs` (helmet, backwards cap, eyewear, wristbands) are placed
+against the skull numbers documented beside `HEAD_C`/`HEAD_R` in the build script, so a head
+change means re-fitting them.
 
 `src/game/present/animation/` keeps the same `AnimClip`/`Playing`/`MoveIntent` API systems write
 to, but for glTF rigs it drives Bevy's `AnimationPlayer`/`AnimationGraph` with 150 ms cross-fades

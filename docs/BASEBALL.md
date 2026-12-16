@@ -125,6 +125,15 @@ procedural audio and jerseys).
   strike zone in the bottom of frame — the game's duel view.
 - Jerseys: surname arched over the number on the back; number repeated on
   the chest and sleeves/shoulders.
+- Uniforms (Wikipedia, "Major League Baseball uniforms"): by long tradition
+  the home side wears white and the road side grey, with colour carried by
+  the cap, the lettering, socks and belt. The classic cut has the pants
+  ending just below the knee over high team-coloured socks. Umpires wear a
+  dark shirt over charcoal-grey slacks.
+- Bats (Official Baseball Rules 3.02; Baseball-Reference Bullpen "Bat"): at
+  most 2.61 in (6.6 cm) across at the barrel and 42 in long; big-league bats
+  are usually 32 to 35 in, with a thin handle that swells into the barrel
+  and a knob at the end. The game's bat is about 0.8 m with a 6.7 cm barrel.
 - Batting order: 9 slots, rotating; a substituted player's replacement bats
   in the same slot.
 
@@ -502,6 +511,9 @@ pickoffs are modeled deterministically in `game::rules` — see
 CLAUDE.md's architecture notes for how each maps.
 
 ## Sources
+
+- [Wikipedia — Major League Baseball uniforms](https://en.wikipedia.org/wiki/Major_League_Baseball_uniforms)
+- [Baseball-Reference Bullpen — Bat](https://www.baseball-reference.com/bullpen/Bat)
 
 - [Dimensions.com — Baseball pitcher's mound](https://www.dimensions.com/element/baseball-pitchers-mound)
 - [UmpireBible — Pitcher's mound & field dimensions](https://www.umpirebible.com/index.php/rules-pitching/pitcher-s-mound-field-dimensions)

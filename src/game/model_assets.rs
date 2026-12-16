@@ -17,6 +17,14 @@ pub const CAP_MATERIAL: &str = "Cap";
 pub const BAT_MATERIAL: &str = "Bat";
 /// Named skin material — the per-player tint seam ([`RigSkinMeshes`]).
 pub const SKIN_MATERIAL: &str = "Skin";
+/// Named uniform-pants material, tinted per side (home whites, road greys,
+/// umpire charcoal) — never the jersey colour, so a player reads as a
+/// ballplayer rather than one solid team-coloured figure.
+pub const PANTS_MATERIAL: &str = "Pants";
+/// Named trim material (stirrup socks and belt), tinted the team's cap
+/// colour. Kept apart from `Cap` because gear hides the baked cap meshes for
+/// helmets and bare heads, and the socks must not vanish with them.
+pub const TRIM_MATERIAL: &str = "Trim";
 /// Named fielder's-mitt material — like the bat, a submesh every rig
 /// carries, which `wire_rigs` shows on defense rigs only.
 pub const GLOVE_MATERIAL: &str = "Glove";
@@ -124,6 +132,10 @@ pub struct RigAnimations {
     /// The mitt submesh's material handle — `wire_rigs` shows it on
     /// `RigUnit::Defense` rigs only.
     pub glove_material: Handle<StandardMaterial>,
+    /// Pants and trim submesh handles — `wire_rigs` tags them for per-side
+    /// tinting alongside the jersey and cap.
+    pub pants_material: Handle<StandardMaterial>,
+    pub trim_material: Handle<StandardMaterial>,
     nodes: Vec<AnimationNodeIndex>, // parallel to CLIP_TABLE
     speeds: Vec<f32>,               // authored duration / AnimClip::duration()
 }
@@ -152,10 +164,16 @@ fn load_player_model(asset_server: Res<AssetServer>, mut commands: Commands) {
 pub struct GltfTeamMaterials {
     home_jersey: Handle<StandardMaterial>,
     home_cap: Handle<StandardMaterial>,
+    home_pants: Handle<StandardMaterial>,
+    home_trim: Handle<StandardMaterial>,
     away_jersey: Handle<StandardMaterial>,
     away_cap: Handle<StandardMaterial>,
+    away_pants: Handle<StandardMaterial>,
+    away_trim: Handle<StandardMaterial>,
     pub umpire_jersey: Handle<StandardMaterial>,
     pub umpire_cap: Handle<StandardMaterial>,
+    pub umpire_pants: Handle<StandardMaterial>,
+    pub umpire_trim: Handle<StandardMaterial>,
 }
 
 impl GltfTeamMaterials {
@@ -169,6 +187,36 @@ impl GltfTeamMaterials {
         match team {
             crate::game::Team::Home => self.home_cap.clone(),
             crate::game::Team::Away => self.away_cap.clone(),
+        }
+    }
+    pub fn pants(&self, team: crate::game::Team) -> Handle<StandardMaterial> {
+        match team {
+            crate::game::Team::Home => self.home_pants.clone(),
+            crate::game::Team::Away => self.away_pants.clone(),
+        }
+    }
+    pub fn trim(&self, team: crate::game::Team) -> Handle<StandardMaterial> {
+        match team {
+            crate::game::Team::Home => self.home_trim.clone(),
+            crate::game::Team::Away => self.away_trim.clone(),
+        }
+    }
+    /// The material a tagged uniform part wears for `team`.
+    pub fn part(&self, part: GltfPart, team: crate::game::Team) -> Handle<StandardMaterial> {
+        match part {
+            GltfPart::Jersey => self.jersey(team),
+            GltfPart::Cap => self.cap(team),
+            GltfPart::Pants => self.pants(team),
+            GltfPart::Trim => self.trim(team),
+        }
+    }
+    /// The umpires' fixed uniform part.
+    pub fn umpire(&self, part: GltfPart) -> Handle<StandardMaterial> {
+        match part {
+            GltfPart::Jersey => self.umpire_jersey.clone(),
+            GltfPart::Cap => self.umpire_cap.clone(),
+            GltfPart::Pants => self.umpire_pants.clone(),
+            GltfPart::Trim => self.umpire_trim.clone(),
         }
     }
 }
@@ -201,8 +249,12 @@ fn retint_gltf_team_materials(
     };
     set(&mats.home_jersey, theme.home.jersey);
     set(&mats.home_cap, theme.home.cap);
+    set(&mats.home_pants, theme.home.pants);
+    set(&mats.home_trim, theme.home.cap);
     set(&mats.away_jersey, theme.away.jersey);
     set(&mats.away_cap, theme.away.cap);
+    set(&mats.away_pants, theme.away.pants);
+    set(&mats.away_trim, theme.away.cap);
 }
 
 /// Which recolourable model part a skinned-mesh entity is.
@@ -210,6 +262,8 @@ fn retint_gltf_team_materials(
 pub enum GltfPart {
     Jersey,
     Cap,
+    Pants,
+    Trim,
 }
 
 /// Tag on skinned-mesh entities wearing a team-tintable material, resolved
@@ -292,6 +346,16 @@ fn build_rig_animations(
         .get(GLOVE_MATERIAL)
         .cloned()
         .unwrap_or_default();
+    let pants_base = gltf
+        .named_materials
+        .get(PANTS_MATERIAL)
+        .cloned()
+        .unwrap_or_default();
+    let trim_base = gltf
+        .named_materials
+        .get(TRIM_MATERIAL)
+        .cloned()
+        .unwrap_or_default();
 
     let tint = |materials: &mut Assets<StandardMaterial>,
                 base: &Handle<StandardMaterial>,
@@ -303,10 +367,17 @@ fn build_rig_animations(
     let team_mats = GltfTeamMaterials {
         home_jersey: tint(&mut materials, &jersey_base, theme.home.jersey),
         home_cap: tint(&mut materials, &cap_base, theme.home.cap),
+        home_pants: tint(&mut materials, &pants_base, theme.home.pants),
+        home_trim: tint(&mut materials, &trim_base, theme.home.cap),
         away_jersey: tint(&mut materials, &jersey_base, theme.away.jersey),
         away_cap: tint(&mut materials, &cap_base, theme.away.cap),
+        away_pants: tint(&mut materials, &pants_base, theme.away.pants),
+        away_trim: tint(&mut materials, &trim_base, theme.away.cap),
         umpire_jersey: tint(&mut materials, &jersey_base, Color::srgb(0.15, 0.16, 0.19)),
         umpire_cap: tint(&mut materials, &cap_base, Color::srgb(0.05, 0.05, 0.06)),
+        // Umpires: charcoal slacks under the dark shirt, black socks and belt.
+        umpire_pants: tint(&mut materials, &pants_base, Color::srgb(0.30, 0.31, 0.33)),
+        umpire_trim: tint(&mut materials, &trim_base, Color::srgb(0.04, 0.04, 0.05)),
     };
     commands.insert_resource(team_mats);
 
@@ -318,6 +389,8 @@ fn build_rig_animations(
         bat_material,
         skin_material,
         glove_material,
+        pants_material: pants_base,
+        trim_material: trim_base,
         nodes,
         speeds,
     });
@@ -391,6 +464,8 @@ fn wire_rigs(
         let mut bat_meshes = Vec::new();
         let mut skin_meshes = Vec::new();
         let mut glove_meshes = Vec::new();
+        let mut pants_meshes = Vec::new();
+        let mut trim_meshes = Vec::new();
         let mut stack = vec![root];
         while let Some(e) = stack.pop() {
             if players.get(e).is_ok() {
@@ -419,6 +494,10 @@ fn wire_rigs(
                     skin_meshes.push(e);
                 } else if mat.0 == anims.glove_material {
                     glove_meshes.push(e);
+                } else if mat.0 == anims.pants_material {
+                    pants_meshes.push(e);
+                } else if mat.0 == anims.trim_material {
+                    trim_meshes.push(e);
                 }
             }
             if let Ok(children) = children_q.get(e) {
@@ -471,6 +550,14 @@ fn wire_rigs(
                 unit,
                 part: GltfPart::Cap,
             });
+        }
+        for (meshes, part) in [
+            (pants_meshes, GltfPart::Pants),
+            (trim_meshes, GltfPart::Trim),
+        ] {
+            for e in meshes {
+                commands.entity(e).insert(GltfJerseyMesh { unit, part });
+            }
         }
         let bat_visibility = if is_batter {
             Visibility::Inherited
