@@ -57,8 +57,9 @@ fn rigs_wire_graph_and_bones() {
     );
 }
 
-use breakneck_baseball::game::animation::AnimClip;
+use breakneck_baseball::game::animation::{AnimClip, stance_clip};
 use breakneck_baseball::game::player::CatcherRole;
+use breakneck_baseball::game::roster::{PlayerIdentity, Rosters};
 
 #[test]
 fn catcher_crouch_reaches_the_graph() {
@@ -353,14 +354,19 @@ fn batting_stance_then_swing_reach_the_graph() {
     let mut app = common::headless_app();
     common::start_game(&mut app, KeyCode::Digit2);
 
-    // The duel starts immediately; batter_stance inserts STONE's personal
-    // stance clip, and the driver must forward it to the batter's skeleton.
+    // The duel starts immediately; batter_stance inserts the leadoff
+    // hitter's personal stance clip, and the driver must forward it to the
+    // batter's skeleton.
     let stanced = common::run_until(&mut app, 4_000, |app| {
         let world = app.world_mut();
+        let rosters = world.resource::<Rosters>().clone();
         world
-            .query_filtered::<&RigPlayer, With<Batter>>()
+            .query_filtered::<(&RigPlayer, &PlayerIdentity), With<Batter>>()
             .iter(world)
-            .any(|rig| rig.current == Some(AnimClip::StanceClosed))
+            .any(|(rig, id)| {
+                let stance = rosters.team(id.team).card(id.index).appearance.style.stance;
+                rig.current == Some(stance_clip(stance))
+            })
     });
     assert!(
         stanced.is_some(),

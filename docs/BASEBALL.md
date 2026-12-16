@@ -512,6 +512,11 @@ only occasionally misjudging it.
   of any extra inning), the game ends the moment that run scores. A batter
   who hits a home run out of the park still rounds every base, and every run
   on the play counts.
+- Only the winning run counts on anything but a home run: runners behind
+  it do not score, and the batter is credited only with the bases it took to
+  bring that run home (OBR 9.06(f): a gap shot with the winner on third is a
+  single). Modeled in `rules::walk_off_needed` / `walk_off_hit_bases` /
+  `cap_walk_off_runs`, applied by the umpire on every batted ball.
 - Modeled as `flow::watch_walk_off`: in the bottom of the last scheduled
   inning or later, the home side going from not leading to leading raises
   WALK-OFF!, holds `Play::is_walk_off` for the celebration (fireworks and
@@ -519,6 +524,18 @@ only occasionally misjudging it.
   result gate once the play has finished on screen. The final card names
   the game's biggest scoring play (`game::highlight`), and a walk-off
   outweighs everything.
+
+## Foul tips (OBR definition of "Foul Tip"; 5.09(a)(2))
+
+- A foul tip is a batted ball that goes sharp and direct from the bat to the
+  catcher's hands and is legally caught. It is not a foul ball: it is a
+  strike, and a foul tip on two strikes is strike three (a caught one, so
+  never a dropped third strike). Sources:
+  https://www.mlb.com/glossary/rules/foul-tip and the Official Baseball Rules,
+  "Definitions of Terms".
+- Modeled by `rules::foul_tip_is_strike_three` and `Umpire::foul_tip`: the
+  timing grade `ContactQuality::FoulTip` reads FOUL before two strikes and
+  STRIKEOUT! on two.
 
 ## Rules modeled elsewhere
 

@@ -31,7 +31,8 @@ fn count_quads(world: &mut World, root: Entity) -> usize {
 fn seated_rigs_are_identified_at_kickoff() {
     let mut app = headless_app();
     start_game(&mut app, KeyCode::Digit1);
-    // Top 1st: Away bats slot 1, Home pitches.
+    // Top 1st: Away bats slot 1 (lineup index 1; the pitcher at index 0
+    // bats ninth), Home pitches.
     let world = app.world_mut();
     let batter_id = *world
         .query_filtered::<&PlayerIdentity, With<Batter>>()
@@ -41,7 +42,7 @@ fn seated_rigs_are_identified_at_kickoff() {
         batter_id,
         PlayerIdentity {
             team: Team::Away,
-            index: 0
+            index: 1
         }
     );
     let pitcher_id = *world
@@ -133,15 +134,24 @@ fn batter_holds_his_personal_stance() {
     use breakneck_baseball::game::animation::Playing;
     let mut app = headless_app();
     start_game(&mut app, KeyCode::Digit1);
-    // Away leadoff (STONE) has stance UprightClosed in data/players.ron →
-    // his duel hold must be StanceClosed, not the shared BattingStance.
+    // Away slot 2 (FOX, lineup index 2: the pitcher bats ninth) has stance
+    // BatWaggle in data/players.ron → his duel hold must be StanceWaggle,
+    // not the shared BattingStance.
+    breakneck_baseball::game::scenario::apply_to_world(
+        app.world_mut(),
+        &breakneck_baseball::game::scenario::Scenario {
+            batter_slot: Some(2),
+            ..Default::default()
+        },
+    )
+    .expect("ball is dead at PrePitch");
     let held = run_until(&mut app, 5_000, |app| {
         let world = app.world_mut();
         world
             .query_filtered::<&Playing, With<Batter>>()
             .iter(world)
             .next()
-            .map(|p| p.clip == breakneck_baseball::game::animation::AnimClip::StanceClosed)
+            .map(|p| p.clip == breakneck_baseball::game::animation::AnimClip::StanceWaggle)
             .unwrap_or(false)
     });
     assert!(held.is_some(), "batter must hold his personal stance clip");
@@ -153,14 +163,13 @@ fn fidgets_fire_between_pitches_when_enabled() {
     let mut app = headless_app();
     app.world_mut().remove_resource::<FidgetsDisabled>(); // harness default off
     start_game(&mut app, KeyCode::Digit1);
-    // STONE (away leadoff) has NO authored fidget — use the scenario seam to
-    // put slot 2 (IBARRA, fidget: Some(BatTap)) at the plate instantly
-    // instead of simulating an at-bat (batter_slot is 1-based; slot 2 ==
+    // Use the scenario seam to put slot 1 (IBARRA, fidget: Some(BatTap)) at
+    // the plate (batter_slot is 1-based; the pitcher bats ninth, so slot 1 ==
     // away lineup index 1 == IBARRA, per data/players.ron).
     breakneck_baseball::game::scenario::apply_to_world(
         app.world_mut(),
         &breakneck_baseball::game::scenario::Scenario {
-            batter_slot: Some(2),
+            batter_slot: Some(1),
             ..Default::default()
         },
     )
@@ -212,15 +221,15 @@ fn drive_one_pitch_when_armed(
 /// stretches) crosses the interval, not require a fresh interval after the
 /// interlude.
 ///
-/// IBARRA (away lineup slot 2, roster index 1, `fidget: Some(BatTap)` per
-/// `data/players.ron`) draws a **fixed** ~4.23 s interval for this exact
-/// seed (`inning=1, slot=2, index=1, outs=0` — `player.rs`'s
+/// IBARRA (away lineup slot 1, roster index 1, `fidget: Some(BatTap)` per
+/// `data/players.ron`) draws a **fixed** ~5.11 s interval for this exact
+/// seed (`inning=1, slot=1, index=1, outs=0` — `player.rs`'s
 /// `batter_fidgets` seed formula, replicated offline against `ai::hash01`'s
 /// actual `f32` arithmetic, not just checked in `f64`: the two disagree
 /// noticeably at this seed's magnitude). The budget below banks 1.5 s
-/// before the interlude, then caps the post-interlude wait at 3.75 s —
-/// comfortably past the ~2.73 s still needed if the accumulator correctly
-/// resumed, but well short of the ~4.23 s a from-scratch reset would need —
+/// before the interlude, then caps the post-interlude wait at 4.4 s —
+/// past the ~3.61 s still needed if the accumulator correctly resumed, but
+/// short of the ~5.11 s a from-scratch reset would need —
 /// so the test fails exactly when `batter_fidgets` regresses to resetting
 /// `since_stance` on every non-qualifying frame instead of pausing it.
 #[test]
@@ -236,7 +245,7 @@ fn fidget_accumulator_survives_a_pitch_interlude() {
     breakneck_baseball::game::scenario::apply_to_world(
         app.world_mut(),
         &breakneck_baseball::game::scenario::Scenario {
-            batter_slot: Some(2), // IBARRA — same seed as `fidgets_fire_between_pitches_when_enabled`
+            batter_slot: Some(1), // IBARRA — same seed as `fidgets_fire_between_pitches_when_enabled`
             ..Default::default()
         },
     )
@@ -251,7 +260,7 @@ fn fidget_accumulator_survives_a_pitch_interlude() {
             .unwrap_or(false)
     };
 
-    // Stretch 1: bank 1.5 s of PrePitch time (well under the ~4.23 s
+    // Stretch 1: bank 1.5 s of PrePitch time (well under the ~5.11 s
     // interval — no fidget should fire yet).
     const STRETCH1_FRAMES: u64 = 360; // 1.5 s @ 240 Hz
     for _ in 0..STRETCH1_FRAMES {
@@ -297,9 +306,9 @@ fn fidget_accumulator_survives_a_pitch_interlude() {
     );
 
     // Stretch 2: resume PrePitch. A correctly-pausing accumulator only
-    // needs ~2.73 s more; a buggy reset would need the full ~4.23 s again —
+    // needs ~3.61 s more; a buggy reset would need the full ~5.11 s again —
     // this cap sits strictly between the two.
-    const STRETCH2_MAX_FRAMES: u64 = 900; // 3.75 s
+    const STRETCH2_MAX_FRAMES: u64 = 1_056; // 4.4 s
     let fidgeted = run_until(&mut app, STRETCH2_MAX_FRAMES, |app| is_fidgeting(app));
     assert!(
         fidgeted.is_some(),

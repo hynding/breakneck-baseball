@@ -168,10 +168,15 @@ fn hbp_steals_force_outs_and_hit_and_run() {
     let mut app = headless_app();
     app.add_systems(DriveGame, drive_scenario);
     start_two_player_game(&mut app);
+    // The script below was tuned against the old leadoff hitter (STONE,
+    // lineup index 0, who now bats ninth): pin him so the steal has the
+    // same runner.
+    common::put_slot_at_the_plate(&mut app, 9);
 
     expect_stage(&mut app, 0, "hit-by-pitch", |app| bases(app).is_occupied(0));
     // The runner on first must wear the identity of the batter who was just
-    // hit — Away's leadoff hitter (index 0), the top of the 1st's very first
+    // hit — STONE (lineup index 0, pinned above), the top of the 1st's
+    // very first
     // batter — not the next hitter the batting order has already advanced
     // to by the time this frame's identity re-stamp runs. A dropped
     // `.after(sync_runners)` ordering constraint (see runner.rs/jersey.rs)

@@ -370,14 +370,69 @@ fn spawn_base_ring(commands: &mut Commands, base_count: usize, theme: &Theme) {
 
 // ── Update systems ────────────────────────────────────────────────────────────
 
-pub(super) fn update_inning_text(
+/// The scoreboard as the HUD shows it. The rules flip the half the instant
+/// the third out is made, but the call (OUT 3), the curtain and the walk-up
+/// play out afterwards — so through a result beat that ended the half the
+/// HUD keeps the finished half on screen with all its outs, and only moves
+/// on once the beat is over (Dec 2026 QA play test: the HUD read BOT 3 while
+/// OUT 3 was still being called on the top half).
+#[derive(Resource, Default, Clone, PartialEq, Debug)]
+pub(super) struct HudScore {
+    pub(super) shown: ScoreBoard,
+    /// The half in play the last time no result beat was on.
+    live_half: Option<(u32, bool)>,
+}
+
+/// What the HUD shows for `score`: the half that just ended, with its outs
+/// full and a clean count, when `holding`; otherwise `score` itself.
+pub(super) fn held_score(score: &ScoreBoard, holding: bool, outs_per_half: u32) -> ScoreBoard {
+    if !holding {
+        return score.clone();
+    }
+    let (inning, top) = if score.top_of_inning {
+        (score.inning.saturating_sub(1).max(1), false)
+    } else {
+        (score.inning, true)
+    };
+    ScoreBoard {
+        inning,
+        top_of_inning: top,
+        outs: outs_per_half,
+        balls: 0,
+        strikes: 0,
+        ..score.clone()
+    }
+}
+
+/// Keeps [`HudScore`] in step with the rules, holding the finished half
+/// through the beat that ended it. Writes only on a change, so the HUD
+/// systems below can keep keying on change detection.
+pub(super) fn track_hud_score(
     score: Res<ScoreBoard>,
+    play: Res<crate::game::flow::Play>,
+    rules: Res<crate::game::variant::Ruleset>,
+    mut hud: ResMut<HudScore>,
+) {
+    let half = (score.inning, score.top_of_inning);
+    let in_beat = play.result_beat().is_some();
+    let live_half = if in_beat { hud.live_half } else { Some(half) };
+    let holding = in_beat && live_half.is_some_and(|h| h != half);
+    let shown = held_score(&score, holding, rules.counts.outs_per_half);
+    if hud.shown != shown || hud.live_half != live_half {
+        hud.shown = shown;
+        hud.live_half = live_half;
+    }
+}
+
+pub(super) fn update_inning_text(
+    hud: Res<HudScore>,
     order: Res<BattingOrder>,
     mut query: Query<&mut Text, With<InningText>>,
 ) {
-    if !score.is_changed() && !order.is_changed() {
+    if !hud.is_changed() && !order.is_changed() {
         return;
     }
+    let score = &hud.shown;
     let half = if score.top_of_inning { "TOP" } else { "BOT" };
     let slot = order.current(score.batting_team());
     for mut text in &mut query {
@@ -385,13 +440,11 @@ pub(super) fn update_inning_text(
     }
 }
 
-pub(super) fn update_score_text(
-    score: Res<ScoreBoard>,
-    mut query: Query<&mut Text, With<ScoreText>>,
-) {
-    if !score.is_changed() {
+pub(super) fn update_score_text(hud: Res<HudScore>, mut query: Query<&mut Text, With<ScoreText>>) {
+    if !hud.is_changed() {
         return;
     }
+    let score = &hud.shown;
     for mut text in &mut query {
         **text = format!("AWAY {}   HOME {}", score.away_runs, score.home_runs);
     }
@@ -417,13 +470,14 @@ pub(super) fn update_wind_text(
 }
 
 pub(super) fn update_count_dots(
-    score: Res<ScoreBoard>,
+    hud: Res<HudScore>,
     theme: Res<Theme>,
     mut query: Query<(&CountDot, &mut BackgroundColor)>,
 ) {
-    if !score.is_changed() {
+    if !hud.is_changed() {
         return;
     }
+    let score = &hud.shown;
     for (dot, mut color) in &mut query {
         let (value, on_color) = match dot.kind {
             CountKind::Ball => (score.balls, theme.ui.count_ball),
@@ -475,3 +529,7 @@ pub(super) fn update_base_ring(
         };
     }
 }
+
+#[cfg(test)]
+#[path = "hud.test.rs"]
+mod tests;

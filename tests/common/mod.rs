@@ -406,3 +406,28 @@ pub fn cinematic_camera(app: &mut App) {
         .resource_mut::<breakneck_baseball::game::settings::Settings>()
         .camera_style = breakneck_baseball::game::settings::CameraStyle::Cinematic;
 }
+
+/// Puts batting-order `slot` (1-based) at the plate for the team batting
+/// now, at the first dead ball. Suites whose scripted plays were tuned
+/// against a particular hitter pin him with this instead of relying on who
+/// leads off: slot 9 is lineup index 0 (the pitcher bats ninth), the
+/// hitter who led off before the batting order was fixed.
+#[allow(dead_code)]
+pub fn put_slot_at_the_plate(app: &mut App, slot: u32) {
+    use breakneck_baseball::game::flow::{Phase, Play};
+    let dead = run_until(app, 10_000, |app| {
+        app.world().resource::<Play>().phase == Phase::PrePitch
+    });
+    assert!(
+        dead.is_some(),
+        "never reached a dead ball to set the batter"
+    );
+    breakneck_baseball::game::scenario::apply_to_world(
+        app.world_mut(),
+        &breakneck_baseball::game::scenario::Scenario {
+            batter_slot: Some(slot),
+            ..Default::default()
+        },
+    )
+    .expect("ball is dead at PrePitch");
+}

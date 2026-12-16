@@ -189,8 +189,27 @@ impl<'a, 'w> Umpire<'a, 'w> {
 
     /// A batted ball that reached base: `hit_bases` bases for the batter,
     /// runners advancing (`jump` = they were already going).
+    ///
+    /// A game-ending hit (not a home run) is cut to the bases it took to score
+    /// the winning run, and runs behind that one don't count (OBR 7.01(g),
+    /// 9.06(f); per docs/BASEBALL.md, "Walk-offs"): bottom of the last, tied,
+    /// runners on 2nd and 3rd, a ball in the gap is a 1-run single.
     fn hit(&mut self, hit_bases: u32, label: &str, tone: BannerTone, jump: bool) {
-        let runs = rules::apply_hit(self.score, self.bases, hit_bases, jump);
+        let in_park = hit_bases <= self.bases.count() as u32;
+        let walk_off = rules::walk_off_needed(self.score, self.rules).filter(|_| in_park);
+        let home_before = self.score.home_runs;
+        let credited = walk_off.map_or(hit_bases, |needed| {
+            rules::walk_off_hit_bases(self.bases, hit_bases, jump, needed)
+        });
+        let label = if credited != hit_bases && label == hit_label(hit_bases) {
+            hit_label(credited)
+        } else {
+            label.to_string()
+        };
+        let mut runs = rules::apply_hit(self.score, self.bases, credited, jump);
+        if let Some(needed) = walk_off {
+            runs -= rules::cap_walk_off_runs(self.score, needed, home_before);
+        }
         if runs > 0 {
             self.announce_scoring(format!("{label}  +{runs}"), tone);
         } else {
@@ -201,6 +220,18 @@ impl<'a, 'w> Umpire<'a, 'w> {
     /// Applies a decided [`Outcome`] and announces it. `bunted` names a
     /// ground out that moved the runners up a sacrifice.
     pub(super) fn resolve_contact(&mut self, outcome: Outcome, runners_going: bool, bunted: bool) {
+        // Any play but a home run stops counting at the winning run
+        // (`hit` handles the hits; this catches extra bases, sac flies...).
+        let walk_off =
+            rules::walk_off_needed(self.score, self.rules).filter(|_| outcome != Outcome::HomeRun);
+        let home_before = self.score.home_runs;
+        self.resolve_contact_inner(outcome, runners_going, bunted);
+        if let Some(needed) = walk_off {
+            let _ = rules::cap_walk_off_runs(self.score, needed, home_before);
+        }
+    }
+
+    fn resolve_contact_inner(&mut self, outcome: Outcome, runners_going: bool, bunted: bool) {
         let before = self.score.outs;
         let aboard = (0..self.bases.count()).any(|b| self.bases.is_occupied(b));
         match outcome {
@@ -342,11 +373,18 @@ impl<'a, 'w> Umpire<'a, 'w> {
         }
     }
 
-    /// A foul tip: a strike (never the third — see `rules::foul`). The ball is
-    /// dead, so runners hold and the at-bat continues.
-    pub(super) fn foul_tip(&mut self) {
+    /// A foul tip: the bat nicks the pitch and the catcher holds it. Unlike a
+    /// foul ball it is an ordinary strike — strike three included (OBR
+    /// "Foul Tip", 5.09(a)(2); per docs/BASEBALL.md). Before two strikes it
+    /// reads FOUL and the at-bat goes on; on two strikes it is a strikeout
+    /// (caught, so never a dropped third). Returns the strike call.
+    pub(super) fn foul_tip(&mut self) -> StrikeCall {
+        if rules::foul_tip_is_strike_three(self.score, self.rules) {
+            return self.add_strike(true, false);
+        }
         rules::foul(self.score, self.rules);
         self.announce("FOUL", BannerTone::Info);
+        StrikeCall::Strike
     }
 }
 

@@ -137,10 +137,21 @@ impl TeamRoster {
         }
     }
 
+    /// The lineup index of the card batting in 1-based order `slot`. The
+    /// lineup is stored in defensive order (the pitcher first, then the
+    /// fielder spots), so batting straight down it had the pitcher leading
+    /// off. Without a DH the pitcher bats ninth: slot 1 is lineup index 1,
+    /// and the order wraps round to the pitcher last.
+    pub fn batting_index(&self, slot: u32) -> usize {
+        let len = self.lineup.len();
+        let slot = (slot as usize).clamp(1, len);
+        slot % len
+    }
+
     /// The card batting in 1-based lineup `slot` (the value
     /// [`crate::game::rules::BattingOrder::current`] reports).
     pub fn batting(&self, slot: u32) -> &PlayerCard {
-        &self.lineup[(slot as usize - 1).min(self.lineup.len() - 1)]
+        &self.lineup[self.batting_index(slot)]
     }
 
     /// The card at defensive position: the pitcher is lineup slot 0 and
@@ -245,10 +256,9 @@ impl RosterRole {
             }
             RosterRole::Batter => {
                 let team = score.batting_team();
-                let len = rosters.team(team).lineup.len();
                 PlayerIdentity {
                     team,
-                    index: (order.current(team) as usize - 1).min(len - 1),
+                    index: rosters.team(team).batting_index(order.current(team)),
                 }
             }
         }

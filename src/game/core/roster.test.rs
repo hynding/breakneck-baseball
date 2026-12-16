@@ -41,12 +41,13 @@ fn roster_roles_resolve_to_identities() {
             index: 0
         }
     );
+    // The leadoff batter is lineup index 1: the pitcher (index 0) bats 9th.
     let id = RosterRole::Batter.identity(&score, &order, &rosters);
     assert_eq!(
         id,
         PlayerIdentity {
             team: Team::Away,
-            index: 0
+            index: 1
         }
     );
 }
@@ -98,8 +99,10 @@ fn substitution_swaps_starter_and_bench() {
 #[test]
 fn positional_lookups_follow_the_arcade_mapping() {
     let r = Rosters::default().home;
-    assert_eq!(r.batting(1), &r.lineup[0]);
-    assert_eq!(r.batting(9), &r.lineup[8]);
+    // The pitcher (lineup[0]) bats ninth; slot 1 is the first fielder.
+    assert_eq!(r.batting(1), &r.lineup[1]);
+    assert_eq!(r.batting(8), &r.lineup[8]);
+    assert_eq!(r.batting(9), &r.lineup[0]);
     assert_eq!(r.fielding(None), &r.lineup[0]);
     assert_eq!(r.fielding(Some(0)), &r.lineup[1]);
     assert_eq!(r.fielding(Some(8)), &r.lineup[0]);
@@ -210,4 +213,17 @@ fn an_old_file_without_the_new_grades_reads_as_average() {
             ..Ratings::AVERAGE
         }
     );
+}
+
+#[test]
+fn the_pitcher_bats_ninth() {
+    // The lineup is stored in defensive order, pitcher first; batting
+    // straight down it had him leading off (Dec 2026 QA play test).
+    let r = Rosters::default();
+    let team = &r.home;
+    assert_eq!(team.batting_index(1), 1);
+    assert_eq!(team.batting_index(8), 8);
+    assert_eq!(team.batting_index(9), 0);
+    assert_eq!(team.batting(9).name, team.fielding(None).name);
+    assert_ne!(team.batting(1).name, team.fielding(None).name);
 }

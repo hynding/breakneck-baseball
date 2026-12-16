@@ -920,6 +920,15 @@ const TRACK_DOLLY_MAX: f32 = 0.6;
 /// Its lens never tightens past this (a ball dribbled in front of the
 /// plate still shows the infield around it).
 const TRACK_MIN_FOV: f32 = 30.0_f32.to_radians();
+/// Once a fly ball to the outfield is on its way down, the lens may close
+/// to this: the catch is the play, and at [`TRACK_MIN_FOV`] a fielder 90 m
+/// out was a few pixels tall (Dec 2026 QA play test — both fly outs were
+/// called over empty grass). Still fitted to hold the ball, where it lands
+/// and the chaser, so it tightens only as they come together.
+const TRACK_CATCH_MIN_FOV: f32 = 9.0_f32.to_radians();
+/// The catch framing is for the outfield: a landing spot at least this far
+/// from the plate (an infield pop keeps the wide floor).
+const TRACK_CATCH_DEPTH: f32 = 45.0;
 /// How fast it pans and zooms after its subjects: quick enough for a
 /// 45 m/s liner, slow enough that a new subject (the throw, the chaser
 /// starting his run) reads as a pan, not a jump.
@@ -942,6 +951,7 @@ pub(super) fn tracking_cam(
 ) -> (Vec3, Vec3, f32) {
     let ahead = ball.pos + ball.vel * LEAD_SECS;
     let mut points = vec![ball.pos, ahead.with_y(ahead.y.max(0.0))];
+    let mut min_fov = TRACK_MIN_FOV;
     if frame.airborne {
         let (landing, _) = rules::predict_landing_from(
             ball.pos,
@@ -952,6 +962,9 @@ pub(super) fn tracking_cam(
             wind,
         );
         points.push(Vec3::new(landing.x, 1.0, landing.z));
+        if ball.vel.y < 0.0 && Vec2::new(landing.x, landing.z).length() >= TRACK_CATCH_DEPTH {
+            min_fov = TRACK_CATCH_MIN_FOV;
+        }
     }
     points.extend(frame.chaser.map(|c| c + Vec3::Y));
     points.extend(frame.bag.map(|b| b + Vec3::Y * 0.5));
@@ -971,8 +984,7 @@ pub(super) fn tracking_cam(
         .fold(to(ball.pos), |sum, p| sum + to(*p))
         .normalize_or(Vec3::Z);
     let target = eye + axis * (centre - eye).length().max(1.0);
-    let fov =
-        fit_vfov(eye, target, &points, aspect, LEAD_MARGIN).clamp(TRACK_MIN_FOV, MAX_LEAD_FOV);
+    let fov = fit_vfov(eye, target, &points, aspect, LEAD_MARGIN).clamp(min_fov, MAX_LEAD_FOV);
     (eye, target, fov)
 }
 

@@ -5,8 +5,8 @@ use crate::game::ScoreBoard;
 use crate::game::variant::Ruleset;
 
 use super::{
-    BallCall, Bases, OutKind, StrikeCall, advance_extra_base, advance_runners_only,
-    advance_trailing, advance_walk, double_off_lead_runner, tag_up,
+    BallCall, Bases, OutKind, StrikeCall, advance_extra_base, advance_hit_with_jump,
+    advance_runners_only, advance_trailing, advance_walk, double_off_lead_runner, tag_up,
 };
 
 /// Records a taken ball. The final ball walks the batter (forcing runners) and
@@ -55,6 +55,43 @@ pub fn call_strike(
     } else {
         StrikeCall::Strike
     }
+}
+
+/// Runs the home side needs to walk the game off right now, or `None` when
+/// no walk-off is on: only in the bottom of the last scheduled inning or any
+/// extra one, with the home side not ahead (OBR 7.01(g); per docs/BASEBALL.md,
+/// "Walk-offs").
+pub fn walk_off_needed(score: &ScoreBoard, rules: &Ruleset) -> Option<u32> {
+    let last_licks = !score.top_of_inning && score.inning >= rules.counts.innings;
+    (last_licks && score.home_runs <= score.away_runs)
+        .then(|| score.away_runs - score.home_runs + 1)
+}
+
+/// The fewest bases, up to `hit_bases`, that score `needed` runs: on a
+/// game-ending hit the batter is credited only with the bases it took to
+/// bring the winning run home (OBR 9.06(f)). `hit_bases` itself when even
+/// the full hit falls short. Never used for a home run, which counts in full.
+pub fn walk_off_hit_bases(bases: &Bases, hit_bases: u32, jump: bool, needed: u32) -> u32 {
+    (1..=hit_bases)
+        .find(|&n| advance_hit_with_jump(&mut bases.clone(), n, jump) >= needed)
+        .unwrap_or(hit_bases)
+}
+
+/// Takes back any home runs scored past the winning one: the game ends the
+/// moment that run crosses the plate (OBR 7.01(g)), so runners behind it do
+/// not score. `home_before` is the home total before the play. Returns the
+/// runs taken back.
+pub fn cap_walk_off_runs(score: &mut ScoreBoard, needed: u32, home_before: u32) -> u32 {
+    let cap = home_before + needed;
+    let excess = score.home_runs.saturating_sub(cap);
+    score.home_runs -= excess;
+    excess
+}
+
+/// Whether a foul tip now would be strike three: a caught foul tip is an
+/// ordinary strike, unlike a foul ball (OBR "Foul Tip"; per docs/BASEBALL.md).
+pub fn foul_tip_is_strike_three(score: &ScoreBoard, rules: &Ruleset) -> bool {
+    score.strikes + 1 >= rules.counts.strikes_per_out
 }
 
 /// Records a foul ball: a strike, unless it would be the last one.

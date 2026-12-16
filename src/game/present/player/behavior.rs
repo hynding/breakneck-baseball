@@ -50,7 +50,14 @@ pub(super) fn batter_stance(
     batters: Query<(Entity, Option<&Playing>), With<Batter>>,
     mut commands: Commands,
 ) {
-    let dueling = play.phase.pre_contact();
+    // The batter stays in his stance through a result pause that keeps him
+    // in the box (a ball, a strike, a foul, a pickoff), so he never drops to
+    // the fielders' Idle between pitches and pops back into the stance.
+    let dueling = play.phase.pre_contact()
+        || (play.phase == Phase::Result
+            && play
+                .result_beat()
+                .is_some_and(|beat| !beat.ends_plate_appearance()));
     let past_pre_pitch = play.phase.in_delivery();
     for (entity, playing) in &batters {
         let resolved = identities
