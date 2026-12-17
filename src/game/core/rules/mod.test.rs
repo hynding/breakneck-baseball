@@ -16,6 +16,26 @@ fn batting_order_rotates_nine_and_wraps() {
     assert_eq!(order.current(Team::Away), 1);
 }
 
+#[test]
+fn a_four_player_order_rotates_four() {
+    let mut order = BattingOrder::sized(4);
+    assert_eq!(order.size(), 4);
+    for _ in 0..3 {
+        order.advance(Team::Away);
+    }
+    assert_eq!(order.current(Team::Away), 4);
+    order.advance(Team::Away);
+    assert_eq!(
+        order.current(Team::Away),
+        1,
+        "wraps after the fourth batter"
+    );
+    order.set_current(Team::Home, 6);
+    assert_eq!(order.current(Team::Home), 2, "slots past the order wrap");
+    assert_eq!(BattingOrder::sized(20).size(), LINEUP_SIZE);
+    assert_eq!(BattingOrder::default().size(), LINEUP_SIZE);
+}
+
 /// CLAUDE.md invariant: no RNG anywhere in `core/rules/` — advanced rules are
 /// deterministic, keyed off data the engine already computes. A source scan,
 /// because nothing at runtime can tell a seeded draw from a computed value.

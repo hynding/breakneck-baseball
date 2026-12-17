@@ -44,6 +44,10 @@ pub struct Zone {
     /// Whether the ball physically hits it (a collider is spawned) — a
     /// house. Non-solid zones are areas: a backyard past the houses.
     pub solid: bool,
+    /// Ground the defense may not stand on even though nothing solid is
+    /// there: the fenced yard the runners circle, which the fielders play
+    /// around. Solid zones that reach the ground keep fielders out anyway.
+    pub fielders_out: bool,
 }
 
 /// Where a traced flight first touched a zone.
@@ -81,6 +85,7 @@ impl Zone {
             y_max: size.y,
             outcome,
             solid,
+            fielders_out: false,
         }
     }
 
@@ -144,6 +149,61 @@ impl Zone {
     /// Footprint centre (vertex average) — where a collider is anchored.
     pub fn centroid(&self) -> Vec2 {
         self.footprint.iter().copied().sum::<Vec2>() / self.footprint.len().max(1) as f32
+    }
+}
+
+/// Fielders can't plan a route onto a zone that starts below this height (a
+/// house, a hedge, a fence); one that starts higher (a roof) is overhead.
+pub const FIELDER_REACH_Y: f32 = 2.0;
+
+impl Zone {
+    /// Whether a fielder is barred from standing in this zone's footprint.
+    pub fn bars_fielders(&self) -> bool {
+        self.fielders_out || (self.solid && self.y_min < FIELDER_REACH_Y)
+    }
+}
+
+/// `target` moved out of every zone that bars fielders
+/// ([`Zone::bars_fielders`]): onto the nearest point of the zone's edge, then
+/// `margin` metres outside it. Targets already clear come back unchanged, so
+/// a park without such zones never moves anyone.
+pub fn keep_fielder_out(zones: &[Zone], target: Vec3, margin: f32) -> Vec3 {
+    let mut p = Vec2::new(target.x, target.z);
+    // A push out of one zone can land in a neighbour; a few passes settle it.
+    for _ in 0..4 {
+        let Some(zone) = zones
+            .iter()
+            .find(|z| z.bars_fielders() && in_polygon(p, &z.footprint))
+        else {
+            break;
+        };
+        p = push_outside(p, &zone.footprint, margin);
+    }
+    Vec3::new(p.x, target.y, p.y)
+}
+
+/// The nearest point of `poly`'s boundary to `p`, stepped `margin` outward.
+fn push_outside(p: Vec2, poly: &[Vec2], margin: f32) -> Vec2 {
+    let n = poly.len();
+    let mut best = (f32::INFINITY, p, Vec2::ZERO);
+    for i in 0..n {
+        let a = poly[i];
+        let e = poly[(i + 1) % n] - a;
+        let t = ((p - a).dot(e) / e.length_squared().max(1e-9)).clamp(0.0, 1.0);
+        let q = a + e * t;
+        let d = p.distance(q);
+        if d < best.0 {
+            best = (d, q, e);
+        }
+    }
+    let (_, q, e) = best;
+    // Step off the edge along its normal, on whichever side is outside.
+    let normal = Vec2::new(e.y, -e.x).normalize_or_zero();
+    let out = q + normal * margin;
+    if in_polygon(out, poly) {
+        q - normal * margin
+    } else {
+        out
     }
 }
 

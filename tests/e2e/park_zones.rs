@@ -75,3 +75,11 @@ fn the_hedges_stop_the_ball_too() {
         ray(&mut app, Vec3::new(-10.0, 0.5, 10.0), Vec3::NEG_X, 20.0).expect("the hedge is solid");
     assert!((toi - 5.6).abs() < 0.05, "hedge face at x={}", -10.0 - toi);
 }
+
+#[test]
+fn a_four_player_yard_bats_four() {
+    use breakneck_baseball::game::rules::BattingOrder;
+    let app = front_yard_game();
+    let order = app.world().resource::<BattingOrder>();
+    assert_eq!(order.size(), 4, "pitcher + three fielders a side");
+}

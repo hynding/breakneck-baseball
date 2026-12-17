@@ -139,6 +139,12 @@ fn base_pos(field: &FieldSpec, base: usize) -> Vec3 {
     field.base_positions[base] + Vec3::Y * RIG_Y
 }
 
+/// Where a run scores, at rig height: home plate, or the park's scoring
+/// post ([`FieldSpec::home_touch`]).
+fn home_pos(field: &FieldSpec) -> Vec3 {
+    field.home_touch() + Vec3::Y * RIG_Y
+}
+
 /// Waypoints for advancing from `from` (None = home plate) to `to` inclusive.
 fn path_between(field: &FieldSpec, from: Option<usize>, to: usize) -> Vec<Vec3> {
     let start = from.map_or(0, |f| f + 1);
@@ -150,7 +156,7 @@ fn path_home(field: &FieldSpec, from: usize) -> Vec<Vec3> {
     let mut waypoints: Vec<Vec3> = ((from + 1)..field.base_count())
         .map(|b| base_pos(field, b))
         .collect();
-    waypoints.push(Vec3::new(0.0, RIG_Y, 0.0));
+    waypoints.push(home_pos(field));
     waypoints
 }
 
@@ -574,7 +580,7 @@ fn batter_runs(
                 let mut wp: Vec<Vec3> = (0..field.base_count())
                     .map(|b| base_pos(&field, b))
                     .collect();
-                wp.push(Vec3::new(0.0, RIG_Y, 0.0));
+                wp.push(home_pos(&field));
                 (wp, false, TROT_DELAY)
             }
             // A live ball, predicted fair or foul: run it out — nobody
@@ -792,7 +798,7 @@ fn run_out_pending_call(
 /// rounding the last base.
 fn next_bag_pos(field: &FieldSpec, base: usize) -> Vec3 {
     if base + 1 >= field.base_count() {
-        Vec3::new(0.0, RIG_Y, 0.0)
+        home_pos(field)
     } else {
         base_pos(field, base + 1)
     }

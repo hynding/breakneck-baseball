@@ -277,3 +277,50 @@ fn front_yard_backyards_start_behind_the_houses() {
         );
     }
 }
+
+#[test]
+fn regulation_legs_are_all_ninety_feet() {
+    let field = VariantId::Standard.field();
+    for b in 0..=field.base_count() {
+        assert!((field.leg_len(b) - BASE_DISTANCE).abs() < 1e-3, "leg {b}");
+    }
+    assert!((field.run_len(None, 3) - 4.0 * BASE_DISTANCE).abs() < 1e-2);
+    assert!((field.run_len(Some(1), 2) - BASE_DISTANCE).abs() < 1e-3);
+    assert_eq!(field.run_len(Some(2), 1), 0.0, "nothing to run backwards");
+    assert_eq!(field.home_touch(), Vec3::ZERO);
+    assert_eq!(field.bag(field.base_count()), Vec3::ZERO);
+}
+
+#[test]
+fn front_yard_legs_are_measured_one_by_one() {
+    let field = VariantId::FrontYard.field();
+    // Plate → (-8,6) is 10 m; (-8,6) → (-10,14) √68; across the lawn 20 m;
+    // (10,14) → (8,6) √68; and home 10 m.
+    let want = [10.0, 68.0_f32.sqrt(), 20.0, 68.0_f32.sqrt(), 10.0];
+    for (b, w) in want.iter().enumerate() {
+        assert!(
+            (field.leg_len(b) - w).abs() < 1e-4,
+            "leg {b}: {}",
+            field.leg_len(b)
+        );
+    }
+}
+
+#[test]
+fn a_score_post_moves_the_last_leg_not_the_plate() {
+    let mut field = VariantId::FrontYard.field();
+    let post = Vec3::new(2.0, 0.0, 1.0);
+    field.score_post = Some(post);
+    assert_eq!(field.home_touch(), post);
+    assert_eq!(field.bag(field.base_count()), post);
+    // The first leg still starts at the plate; the last ends at the post.
+    assert!((field.leg_len(0) - 10.0).abs() < 1e-4);
+    let last = field.base_positions[field.base_count() - 1];
+    assert!((field.leg_len(field.base_count()) - (last - post).length()).abs() < 1e-4);
+}
+
+#[test]
+fn team_size_is_the_fielders_plus_the_pitcher() {
+    assert_eq!(VariantId::Standard.field().team_size(), 9);
+    assert_eq!(VariantId::FrontYard.field().team_size(), 4);
+}

@@ -121,8 +121,47 @@ fn non_convex_footprint_point_test() {
         y_max: 100.0,
         outcome: ZoneOutcome::HomeRun,
         solid: false,
+        fielders_out: false,
     };
     assert!(l.contains(Vec3::new(2.0, 1.0, 8.0)));
     assert!(l.contains(Vec3::new(8.0, 1.0, 2.0)));
     assert!(!l.contains(Vec3::new(8.0, 1.0, 8.0)), "the notch");
+}
+
+#[test]
+fn a_fielder_target_inside_a_house_moves_to_the_nearest_wall() {
+    let zones = vec![house()];
+    // Just behind the front wall (z 40), left of centre.
+    let t = keep_fielder_out(&zones, Vec3::new(-2.0, 0.0, 41.0), 1.0);
+    assert!(
+        (t.z - 39.0).abs() < 1e-4 && (t.x + 2.0).abs() < 1e-4,
+        "{t:?}"
+    );
+}
+
+#[test]
+fn a_clear_target_or_an_overhead_zone_leaves_the_fielder_alone() {
+    let mut roof = house();
+    roof.y_min = 5.6;
+    let p = Vec3::new(3.0, 0.0, 44.0);
+    assert_eq!(keep_fielder_out(&[roof], p, 1.0), p, "a roof is overhead");
+    let clear = Vec3::new(0.0, 0.0, 20.0);
+    assert_eq!(keep_fielder_out(&[house()], clear, 1.0), clear);
+}
+
+#[test]
+fn a_fenced_yard_area_keeps_fielders_out() {
+    let mut yard = Zone::block(
+        "yard",
+        Vec3::new(0.0, 0.0, 6.0),
+        Vec3::new(16.0, 1.0, 12.0),
+        ZoneOutcome::InPlay,
+        false,
+    );
+    yard.fielders_out = true;
+    // The yard's centre: nearest edge is a long side (x ±8 vs z 0/12 — a
+    // tie broken by edge order, so only check it ends up outside).
+    let t = keep_fielder_out(std::slice::from_ref(&yard), Vec3::new(5.0, 0.0, 6.0), 0.5);
+    assert!(!yard.contains(Vec3::new(t.x, 0.5, t.z)), "{t:?}");
+    assert!((t.x - 8.5).abs() < 1e-4, "out the near (+X) side: {t:?}");
 }
