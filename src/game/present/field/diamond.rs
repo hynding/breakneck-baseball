@@ -86,6 +86,7 @@ pub(super) fn spawn_field(
             );
         }
     }
+    super::stadium::spawn_zone_colliders(&mut commands, &field);
     spawn_bases(&mut commands, &mut meshes, &mut materials, &field);
     spawn_chalk_lines(&mut commands, &mut meshes, &mut materials, &field);
     super::zone::spawn_strike_zone(&mut commands, &mut meshes, &mut materials, &theme);

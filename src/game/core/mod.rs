@@ -2,6 +2,7 @@ pub mod coach;
 pub mod fatigue;
 pub mod highlight;
 pub mod mojo;
+pub mod park;
 pub mod roster;
 pub mod rules;
 pub mod season;

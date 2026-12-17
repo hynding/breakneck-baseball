@@ -7,7 +7,7 @@ use bevy_rapier3d::prelude::*;
 use crate::game::GameplayEntity;
 use crate::game::rules;
 use crate::game::theme::FieldTheme;
-use crate::game::variant::FieldSpec;
+use crate::game::variant::{FRONT_YARD_HEDGES, FRONT_YARD_HOUSES, FieldSpec};
 
 use super::{FieldSurfaces, HALF_DIAGONAL};
 
@@ -303,52 +303,28 @@ pub(super) fn spawn_front_yard(
     // Kept behind z = -12.5 so the broadcast camera (eye z = -12) never looks
     // through it.
     let siding = Color::srgb(0.78, 0.72, 0.58);
+    let neighbour = Color::srgb(0.62, 0.68, 0.74);
     let roof = Color::srgb(0.35, 0.22, 0.18);
     let trim = Color::srgb(0.30, 0.34, 0.42);
-    block(
-        Vec3::new(14.0, 5.0, 7.0),
-        Vec3::new(0.0, 2.5, -16.5),
-        siding,
-    );
-    block(Vec3::new(15.0, 1.2, 8.0), Vec3::new(0.0, 5.6, -16.5), roof);
-    block(Vec3::new(1.4, 2.4, 0.2), Vec3::new(0.0, 1.2, -12.9), trim); // door
-    block(Vec3::new(2.0, 1.4, 0.2), Vec3::new(-4.0, 2.6, -12.9), trim); // window
-    block(Vec3::new(2.0, 1.4, 0.2), Vec3::new(4.0, 2.6, -12.9), trim); // window
-
-    // The neighbours' houses across the street — clear those for a home run.
-    let neighbour = Color::srgb(0.62, 0.68, 0.74);
-    for x in [-22.0, 0.0, 22.0] {
-        block(
-            Vec3::new(14.0, 5.5, 7.0),
-            Vec3::new(x, 2.75, 44.0),
-            neighbour,
-        );
-        block(Vec3::new(15.0, 1.2, 8.0), Vec3::new(x, 6.2, 44.0), roof);
+    // The houses come from the variant's layout table, which also makes
+    // their zones and colliders (`variant::front_yard_zones`), so the boxes
+    // drawn here are exactly the boxes the ball hits.
+    for h in FRONT_YARD_HOUSES {
+        let paint = if h.neighbour_paint { neighbour } else { siding };
+        block(h.walls, Vec3::new(h.x, h.walls.y / 2.0, h.z), paint);
+        block(h.roof, Vec3::new(h.x, h.roof_y, h.z), roof);
     }
+    // Our house behind home plate gets a door and windows facing the yard.
+    let ours = FRONT_YARD_HOUSES[0];
+    let face = ours.z + ours.walls.z / 2.0 + 0.1;
+    block(Vec3::new(1.4, 2.4, 0.2), Vec3::new(0.0, 1.2, face), trim); // door
+    block(Vec3::new(2.0, 1.4, 0.2), Vec3::new(-4.0, 2.6, face), trim); // window
+    block(Vec3::new(2.0, 1.4, 0.2), Vec3::new(4.0, 2.6, face), trim); // window
 
-    // The block runs on past the lot, so a wide shot sees a street rather
-    // than the edge of the world.
-    for x in [-44.0, 44.0] {
-        block(Vec3::new(14.0, 5.5, 7.0), Vec3::new(x, 2.75, 44.0), siding);
-        block(Vec3::new(15.0, 1.2, 8.0), Vec3::new(x, 6.2, 44.0), roof);
-    }
-    for x in [-30.0, 30.0] {
-        block(
-            Vec3::new(12.0, 5.0, 7.0),
-            Vec3::new(x, 2.5, -16.5),
-            neighbour,
-        );
-        block(Vec3::new(13.0, 1.2, 8.0), Vec3::new(x, 5.6, -16.5), roof);
-    }
-
-    // Hedges along the lot lines.
     let hedge = Color::srgb(0.13, 0.35, 0.13);
-    block(Vec3::new(0.8, 1.0, 16.0), Vec3::new(16.0, 0.5, 10.0), hedge);
-    block(
-        Vec3::new(0.8, 1.0, 16.0),
-        Vec3::new(-16.0, 0.5, 10.0),
-        hedge,
-    );
+    for (center, size) in FRONT_YARD_HEDGES {
+        block(size, center, hedge);
+    }
 
     spawn_front_yard_dressing(commands, meshes, materials);
 }
@@ -529,6 +505,42 @@ pub(super) fn spawn_outfield_wall(
             Collider::cuboid(width / 2.0, WALL_HEIGHT / 2.0, thickness / 2.0),
             // Matches the ball's own restitution so its Min combine rule
             // keeps a lively carom instead of a dead drop.
+            Restitution {
+                coefficient: 0.55,
+                combine_rule: CoefficientCombineRule::Min,
+            },
+        ));
+    }
+}
+
+// ── Park zones ────────────────────────────────────────────────────────────────
+
+/// A fixed collider for every solid zone in the park (`game::park`) — the
+/// front yard's houses and hedges — so the live ball caroms off what the
+/// zones say it hits. Invisible: the scenery draws the shapes. Same carom
+/// as the outfield wall.
+pub(super) fn spawn_zone_colliders(commands: &mut Commands, field: &FieldSpec) {
+    for zone in field.zones.iter().filter(|z| z.solid) {
+        let c = zone.centroid();
+        let mid_y = (zone.y_min + zone.y_max) / 2.0;
+        let half_h = (zone.y_max - zone.y_min) / 2.0;
+        let points: Vec<Vec3> = zone
+            .footprint
+            .iter()
+            .flat_map(|p| {
+                let (x, z) = (p.x - c.x, p.y - c.y);
+                [Vec3::new(x, -half_h, z), Vec3::new(x, half_h, z)]
+            })
+            .collect();
+        let Some(collider) = Collider::convex_hull(&points) else {
+            warn!("park zone {:?} has no convex hull; no collider", zone.name);
+            continue;
+        };
+        commands.spawn((
+            GameplayEntity,
+            Transform::from_xyz(c.x, mid_y, c.y),
+            RigidBody::Fixed,
+            collider,
             Restitution {
                 coefficient: 0.55,
                 combine_rule: CoefficientCombineRule::Min,
