@@ -18,7 +18,10 @@ before changing behavior — most "bugs" here are deliberate design.
   `ScoreBoard` or `Bases`. Cross-module communication is event-driven (`PitchEvent`/`HitEvent`,
   `LiveBallEvent`, `ContactEvent`, `PitchCaughtEvent`, `WallBangEvent`).
 - **Variants are data, not code.** `core/variant.rs` `Ruleset` + `FieldSpec` resources; never
-  hardcode baseball facts in systems. Home plate at origin, +Z toward field, first base at
+  hardcode baseball facts in systems. Base races read each park's own legs (`FieldSpec::leg_len` /
+  `run_len`, never first-leg × count); runs score at `FieldSpec::home_touch` (a yard's corner post
+  via `score_post`); the order bats `FieldSpec::team_size` (`BattingOrder::sized`); fielder targets
+  stay out of zones that bar them (`park::keep_fielder_out`). Home plate at origin, +Z toward field, first base at
   world −X (aim.x is negated in pitch/hit mappings).
 
 ## The at-bat loop

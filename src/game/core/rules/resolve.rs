@@ -68,8 +68,7 @@ pub fn read_tag_up(
         return TagUp::Hold;
     }
     let pace = &rules.pace;
-    let leg = field.base_positions.first().map_or(27.43, |b| b.length());
-    let runner_at = leg / (pace.runner_speed * bases.speed_factor(n - 1));
+    let runner_at = field.leg_len(n) / (pace.runner_speed * bases.speed_factor(n - 1));
     let throw_at = pace.throw_transfer_secs
         + Vec2::new(pos.x, pos.z).length() / pace.throw_speed
         + pace.tag_apply_secs;
@@ -130,18 +129,21 @@ pub fn read_extra_base(
         .rev()
         .find(|&b| bases.is_occupied(b) && b + hit < n)?;
     let to = from + hit + 1;
-    let leg = field.base_positions.first().map_or(27.43, |b| b.length());
-    let to_go = (hit + 1) as f32;
+    // His run, leg by leg; the lead and the halfway hold are fractions of
+    // the first leg, the one he stands on.
+    let run = field.run_len(Some(from), to);
+    let first_leg = field.leg_len(from + 1);
     let speed = pace.runner_speed * bases.speed_factor(from);
     let runner_at = if outs >= 2 {
         // Two out: he runs on contact, whatever the ball does.
-        leg * (to_go - pace.secondary_lead_frac) / speed
+        (run - first_leg * pace.secondary_lead_frac) / speed
     } else {
         // Fewer than two out he breaks a reaction after the bat — but on a
         // ball in the air only as far as halfway, where he can still get
         // back if it's caught, and he goes on from there once it drops.
-        let on_contact = pace.reaction_secs + leg * (to_go - pace.secondary_lead_frac) / speed;
-        let from_halfway = landed_secs + pace.reaction_secs + leg * (to_go - HALFWAY_FRAC) / speed;
+        let on_contact = pace.reaction_secs + (run - first_leg * pace.secondary_lead_frac) / speed;
+        let from_halfway =
+            landed_secs + pace.reaction_secs + (run - first_leg * HALFWAY_FRAC) / speed;
         on_contact.max(from_halfway)
     };
     let bag = home_or_base(to, field);
@@ -179,9 +181,9 @@ pub fn resolve_gathered(
     field: &FieldSpec,
     rules: &Ruleset,
 ) -> Outcome {
-    let leg = field.base_positions.first().map_or(27.43, |b| b.length());
     let speed = rules.pace.runner_speed * bases.batter().speed_factor();
-    let runner_at = |base: usize| rules.pace.reaction_secs + leg * base as f32 / speed;
+    // `base` bags from the plate (1 = first), leg by leg.
+    let runner_at = |base: usize| rules.pace.reaction_secs + field.run_len(None, base - 1) / speed;
     let throw_at = |target: Vec3| {
         gather_time
             + rules.pace.throw_transfer_secs
@@ -234,7 +236,6 @@ pub fn throw_target(
     field: &FieldSpec,
     pace: &PaceTuning,
 ) -> usize {
-    let leg = field.base_positions.first().map_or(27.43, |b| b.length());
     // Every forced runner (batter included) sprints exactly one base from a
     // standing start at contact — minus the jump when the runners broke
     // with the windup — each at his own speed.
@@ -251,7 +252,12 @@ pub fn throw_target(
     let infield = Vec2::new(pos.x, pos.z).length() < INFIELD_GATHER_RADIUS * field.hit_scale;
     let mut b = lead_force(bases, field);
     loop {
-        let clock = forced_runner_at(leg, b != 0 && runners_going, forced_speed(bases, b), pace);
+        let clock = forced_runner_at(
+            field.leg_len(b),
+            b != 0 && runners_going,
+            forced_speed(bases, b),
+            pace,
+        );
         if infield && clock > throw_at(base_pos(b)) + pace.runner_margin_secs {
             return b;
         }
@@ -261,7 +267,7 @@ pub fn throw_target(
             // concedes) — the play the crowd expects to see attempted.
             let batter_speed = forced_speed(bases, 0) * pace.runner_speed;
             let batter_reaches =
-                |base: usize| pace.reaction_secs + leg * base as f32 / batter_speed;
+                |base: usize| pace.reaction_secs + field.run_len(None, base - 1) / batter_speed;
             let safe = |base: usize| {
                 field.base_positions.get(base - 1).is_some_and(|bp| {
                     batter_reaches(base) <= throw_at(*bp) + pace.runner_margin_secs
@@ -334,11 +340,7 @@ fn forced_speed(bases: &Bases, b: usize) -> f32 {
 
 /// World position of base `b`, where `b == base_count()` means home plate.
 fn home_or_base(b: usize, field: &FieldSpec) -> Vec3 {
-    if b == field.base_count() {
-        Vec3::ZERO
-    } else {
-        field.base_positions[b]
-    }
+    field.bag(b)
 }
 
 /// The lead base of the force chain: the batter forces first, and each
@@ -386,7 +388,6 @@ pub fn resolve_thrown(
     field: &FieldSpec,
     rules: &Ruleset,
 ) -> Outcome {
-    let leg = field.base_positions.first().map_or(27.43, |b| b.length());
     let throw_at = |p: Vec3| {
         throw_time
             + rules.pace.throw_transfer_secs
@@ -399,7 +400,7 @@ pub fn resolve_thrown(
     let infield = from_home < INFIELD_GATHER_RADIUS * field.hit_scale;
     // The batter is the forced runner at first and never has the jump.
     let runner_clock = forced_runner_at(
-        leg,
+        field.leg_len(target),
         target != 0 && runners_going,
         forced_speed(bases, target),
         &rules.pace,
@@ -425,7 +426,7 @@ pub fn resolve_thrown(
         let relay_arrival = throw_at(base_pos(target))
             + rules.pace.relay_transfer_secs
             + flat_dist(base_pos(target), base_pos(0)) / rules.pace.throw_speed;
-        if forced_runner_at(leg, false, forced_speed(bases, 0), &rules.pace)
+        if forced_runner_at(field.leg_len(0), false, forced_speed(bases, 0), &rules.pace)
             > relay_arrival + rules.pace.runner_margin_secs
         {
             return Outcome::DoublePlay { out_base: target };
@@ -435,7 +436,8 @@ pub fn resolve_thrown(
 
     // No out on the throw: the batter takes every base it can't beat.
     let batter_speed = rules.pace.runner_speed * forced_speed(bases, 0);
-    let batter_at = |base: usize| rules.pace.reaction_secs + leg * base as f32 / batter_speed;
+    let batter_at =
+        |base: usize| rules.pace.reaction_secs + field.run_len(None, base - 1) / batter_speed;
     let safe = |base: usize| {
         field
             .base_positions

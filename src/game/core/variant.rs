@@ -7,7 +7,7 @@
 //! plate is at the world origin with +Z toward the field in every variant;
 //! all plate-local logic (pitching, swinging, cameras) is shared.
 
-use bevy::math::Vec3;
+use bevy::math::{Vec2, Vec3};
 use bevy::prelude::{Reflect, Resource};
 
 use crate::game::park::{Zone, ZoneOutcome};
@@ -338,12 +338,54 @@ pub struct FieldSpec {
     /// the home-run line; a non-empty list calls home runs from the zones
     /// alone (`rules::classify_flight`), and its solid zones get colliders.
     pub zones: Vec<Zone>,
+    /// Where a run scores, when that isn't home plate: the yard's corner
+    /// post nearest the plate. The batter still bats from the origin; the
+    /// last leg of the bases ends here. `None` scores at the plate.
+    pub score_post: Option<Vec3>,
 }
 
 impl FieldSpec {
     /// Number of bases excluding home.
     pub fn base_count(&self) -> usize {
         self.base_positions.len()
+    }
+
+    /// Where a run scores: the [`Self::score_post`], else home plate.
+    pub fn home_touch(&self) -> Vec3 {
+        self.score_post.unwrap_or(Vec3::ZERO)
+    }
+
+    /// The bag at index `b` of the running order (0 = first base);
+    /// `base_count()` (or past it) is where a run scores.
+    pub fn bag(&self, b: usize) -> Vec3 {
+        self.base_positions
+            .get(b)
+            .copied()
+            .unwrap_or_else(|| self.home_touch())
+    }
+
+    /// Ground length of the leg that ends at bag `b` (`base_count()` = the
+    /// scoring leg): from home plate for `b = 0`, else from bag `b − 1`.
+    /// Every park measures its own legs; a regulation diamond's are all
+    /// 90 ft, a front yard's are not.
+    pub fn leg_len(&self, b: usize) -> f32 {
+        let from = if b == 0 { Vec3::ZERO } else { self.bag(b - 1) };
+        let to = self.bag(b);
+        Vec2::new(to.x - from.x, to.z - from.z).length()
+    }
+
+    /// Ground distance run from bag `from` (`None` = the batter at the
+    /// plate) through bag `to`, leg by leg. Zero when `to` is not ahead.
+    pub fn run_len(&self, from: Option<usize>, to: usize) -> f32 {
+        let start = from.map_or(0, |f| f + 1);
+        (start..=to).map(|b| self.leg_len(b)).sum()
+    }
+
+    /// Players per side: the fielders plus the pitcher — also how many
+    /// bat in the order (a 4-player yard game rotates four batters),
+    /// capped at the roster's lineup.
+    pub fn team_size(&self) -> u32 {
+        ((self.fielder_positions.len() + 1) as u32).min(crate::game::rules::LINEUP_SIZE)
     }
 }
 
@@ -538,6 +580,7 @@ impl VariantId {
                 batting_zoom_target: Vec3::new(-0.15, 0.6, 6.0),
                 scenery: Scenery::Stadium,
                 zones: Vec::new(),
+                score_post: None,
             },
             // A front lawn: four bases across the lawn corners, the defense
             // strung out over the sidewalks and the neighbours' yards, and a
@@ -596,6 +639,7 @@ impl VariantId {
                 batting_zoom_target: Vec3::new(-0.15, 0.6, 6.0),
                 scenery: Scenery::FrontYard,
                 zones: front_yard_zones(),
+                score_post: None,
             },
         }
     }

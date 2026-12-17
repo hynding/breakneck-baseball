@@ -11,7 +11,7 @@ use crate::game::fatigue::Fatigue;
 use crate::game::flow::Play;
 use crate::game::mojo::{Mojo, MojoLevel};
 use crate::game::roster::Rosters;
-use crate::game::rules::{BattingOrder, LINEUP_SIZE};
+use crate::game::rules::BattingOrder;
 use crate::game::theme::Theme;
 use crate::game::{GameplayEntity, ScoreBoard};
 
@@ -140,7 +140,7 @@ pub(super) fn paint_walkup_card(
                 WalkUpLine::Slot => (
                     // Plain ASCII: the bundled font has no middle dot, and a glyph
                     // fallback is not worth risking on wasm.
-                    format!("{}  -  AB {slot}/{LINEUP_SIZE}", batting.label()),
+                    format!("{}  -  AB {slot}/{}", batting.label(), order.size()),
                     ui.text_dim,
                 ),
                 WalkUpLine::Ratings => {

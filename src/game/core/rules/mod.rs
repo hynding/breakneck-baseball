@@ -293,19 +293,40 @@ impl Bases {
     }
 }
 
-/// Batters per lineup (regulation nine).
+/// Batters per roster lineup (regulation nine) — the most an order can hold.
 pub const LINEUP_SIZE: u32 = 9;
 
 /// Each team's place in its batting order. The order itself is implicit
-/// (slots 1..=9 rotate); what the rules require is that it always rotates —
-/// every completed plate appearance brings up the next batter.
+/// (slots 1..=size rotate); what the rules require is that it always rotates —
+/// every completed plate appearance brings up the next batter. A park with
+/// fewer players a side bats fewer ([`BattingOrder::sized`],
+/// `FieldSpec::team_size`): the first that many of each roster's lineup.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct BattingOrder {
     home: u32,
     away: u32,
+    /// Batters in the order; 0 means a full [`LINEUP_SIZE`].
+    size: u32,
 }
 
 impl BattingOrder {
+    /// A fresh order of `size` batters a side (clamped to 1..=[`LINEUP_SIZE`]).
+    pub fn sized(size: u32) -> Self {
+        Self {
+            size: size.clamp(1, LINEUP_SIZE),
+            ..Self::default()
+        }
+    }
+
+    /// Batters in the order.
+    pub fn size(&self) -> u32 {
+        if self.size == 0 {
+            LINEUP_SIZE
+        } else {
+            self.size
+        }
+    }
+
     /// 1-based lineup slot of the batter currently due up for `team`.
     pub fn current(&self, team: Team) -> u32 {
         let slot = match team {
@@ -317,16 +338,17 @@ impl BattingOrder {
 
     /// The plate appearance ended; the next batter steps in.
     pub fn advance(&mut self, team: Team) {
+        let size = self.size();
         let slot = match team {
             Team::Home => &mut self.home,
             Team::Away => &mut self.away,
         };
-        *slot = (*slot + 1) % LINEUP_SIZE;
+        *slot = (*slot + 1) % size;
     }
 
     /// Debug/scenario seam: force `team`'s current (1-based) lineup slot.
     pub fn set_current(&mut self, team: Team, slot: u32) {
-        let v = slot.saturating_sub(1) % LINEUP_SIZE;
+        let v = slot.saturating_sub(1) % self.size();
         match team {
             Team::Home => self.home = v,
             Team::Away => self.away = v,

@@ -347,13 +347,7 @@ pub(super) fn dive_cam(fielder: Vec3) -> (Vec3, Vec3) {
 /// the infield share the frame. Pure — pinned by the framing tests.
 pub(super) fn base_cam(field: &FieldSpec, base: usize) -> (Vec3, Vec3) {
     let count = field.base_count();
-    let bag_at = |i: usize| {
-        if i >= count {
-            Vec3::ZERO
-        } else {
-            field.base_positions[i]
-        }
-    };
+    let bag_at = |i: usize| field.bag(i);
     let bag = bag_at(base);
     let prev = if base == 0 {
         Vec3::ZERO

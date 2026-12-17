@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::game::rules::{Bases, BattingOrder, LINEUP_SIZE};
+use crate::game::rules::{Bases, BattingOrder};
 use crate::game::theme::Theme;
 use crate::game::variant::{FieldSpec, Ruleset};
 use crate::game::{GameplayEntity, ScoreBoard};
@@ -436,7 +436,7 @@ pub(super) fn update_inning_text(
     let half = if score.top_of_inning { "TOP" } else { "BOT" };
     let slot = order.current(score.batting_team());
     for mut text in &mut query {
-        **text = format!("{half} {}  AB {slot}/{LINEUP_SIZE}", score.inning);
+        **text = format!("{half} {}  AB {slot}/{}", score.inning, order.size());
     }
 }
 

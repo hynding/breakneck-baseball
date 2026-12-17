@@ -787,3 +787,39 @@ fn a_short_throw_from_second_never_sails() {
         vec![Outcome::Out(OutKind::Ground), Outcome::Hit(1)]
     );
 }
+
+// ── Per-leg base paths ────────────────────────────────────────────────────
+
+#[test]
+fn a_longer_first_leg_turns_a_close_play_at_first_into_an_out() {
+    // A grounder gathered at short: on a regulation diamond the batter's
+    // time to first is fixed by the 90 ft leg. Stretch only the plate-to-
+    // first leg (first base pushed out along its line, the rest unchanged)
+    // and the same gather beats him — the race reads the leg he actually
+    // runs, not the first leg times a count.
+    let rules = std_rules();
+    let mut field = std_field();
+    let pos = Vec3::new(8.0, 0.0, 28.0);
+    let bases = Bases::default();
+    // The gather time at which the regulation race is a dead heat, plus a
+    // hair so the batter is (just) safe.
+    let mut gather = 0.0;
+    while matches!(
+        resolve_gathered(pos, gather, &bases, &field, &rules),
+        Outcome::Out(_)
+    ) {
+        gather += 0.01;
+    }
+    assert!(matches!(
+        resolve_gathered(pos, gather, &bases, &field, &rules),
+        Outcome::Hit(_)
+    ));
+    field.base_positions[0] *= 1.3;
+    assert!(
+        matches!(
+            resolve_gathered(pos, gather, &bases, &field, &rules),
+            Outcome::Out(_)
+        ),
+        "a 30% longer leg to first is an out at the same gather"
+    );
+}

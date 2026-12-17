@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use crate::game::flow::{BannerTone, ContactEvent, Phase, Play, PlayBanner, ResultBeat};
 use crate::game::roster::Rosters;
-use crate::game::rules::{BattingOrder, ContactQuality, LINEUP_SIZE, PitchKind};
+use crate::game::rules::{BattingOrder, ContactQuality, PitchKind};
 use crate::game::theme::Theme;
 use crate::game::variant::Ruleset;
 use crate::game::{GameplayEntity, ScoreBoard, Team};
@@ -302,7 +302,7 @@ pub(super) fn update_duel_panels(
                     format!(
                         "AB {}/{}  {} #{}",
                         order.current(batting),
-                        LINEUP_SIZE,
+                        order.size(),
                         // Clamped so a long creator-authored name can't
                         // outgrow the fixed card (TODO 74).
                         card.name.chars().take(9).collect::<String>(),

@@ -147,7 +147,7 @@ pub(super) fn reset_flow(
 ) {
     *play = Play::default();
     bases.reset_for(field.base_count());
-    *order = BattingOrder::default();
+    *order = BattingOrder::sized(field.team_size());
     *lead = LeadState::default();
     *mojo = crate::game::mojo::Mojo::default();
     *fatigue = crate::game::fatigue::Fatigue::default();

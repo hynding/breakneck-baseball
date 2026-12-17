@@ -189,25 +189,30 @@ fn horizontal_distance(a: Vec3, b: Vec3) -> f32 {
 }
 
 /// Caps a target `margin` metres inside the wall (the spec fence via
-/// [`rules::fence_at`]) so nobody plans a route through it.
+/// [`rules::fence_at`]) so nobody plans a route through it, then out of any
+/// park zone a fielder can't stand in (a house, a hedge, the fenced yard —
+/// [`crate::game::park::keep_fielder_out`]).
 fn cap_inside_fence(target: Vec3, field: &FieldSpec, margin: f32) -> Vec3 {
     let flat = Vec2::new(target.x, target.z);
     let max = rules::fence_at(target, field) - margin;
-    if flat.length() > max {
+    let capped = if flat.length() > max {
         let capped = flat.normalize_or_zero() * max;
         Vec3::new(capped.x, 0.0, capped.y)
     } else {
         target
-    }
+    };
+    crate::game::park::keep_fielder_out(&field.zones, capped, margin)
 }
 
 /// World position of covered base `base` (`base_count()` = home plate).
 fn cover_pos(field: &FieldSpec, base: usize) -> Vec3 {
-    if base == field.base_count() {
-        Vec3::ZERO
-    } else {
-        field.base_positions[base]
-    }
+    field.bag(base)
+}
+
+/// Where the fielder covering `base` stands: on the bag, or as near it as a
+/// park's no-fielder zones allow (the yard's posts sit inside its fence).
+fn cover_spot(field: &FieldSpec, base: usize) -> Vec3 {
+    crate::game::park::keep_fielder_out(&field.zones, cover_pos(field, base), GROUND_FENCE_MARGIN)
 }
 
 /// On contact the whole defense reacts: the fielder who can reach the
@@ -273,7 +278,8 @@ fn assign_on_contact(
             .collect();
         active.cover.clear();
         for base in 0..=field.base_count() {
-            let spot = cover_pos(&field, base);
+            // A bag inside the fenced yard is covered from the fence.
+            let spot = cover_spot(&field, base);
             let Some(i) = free
                 .iter()
                 .enumerate()
@@ -881,7 +887,7 @@ fn cover_duel_throw(
         }
         return;
     }
-    intent.target = Some(cover_pos(&field, throw.target));
+    intent.target = Some(cover_spot(&field, throw.target));
     intent.speed = ruleset.pace.fielder_speed;
 }
 
