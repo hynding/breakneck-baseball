@@ -53,6 +53,7 @@ mod matrix;
 mod menu_cursor;
 mod menu_tap;
 mod model_contract;
+mod park_zones;
 mod passive_walks;
 mod pause_subs;
 mod reactions;

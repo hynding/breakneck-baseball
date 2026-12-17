@@ -869,14 +869,16 @@ fn put_in_play(
     batter: crate::game::Team,
 ) {
     hit_ev.write(HitEvent { velocity });
-    let (landing, hang_time) = rules::predict_landing(
+    let trace = rules::predict_flight(
         velocity,
         rules::hit_spin(velocity),
         crate::game::ball::BALL_DRAG_FACTOR,
         crate::game::ball::MAGNUS_FACTOR,
         wind,
+        &field.zones,
     );
-    let kind = rules::classify_contact(landing, field);
+    let (landing, hang_time) = (trace.landing, trace.hang_time);
+    let kind = rules::classify_flight(&trace, field);
     let contact_class = rules::contact_class(landing, hang_time, field);
     in_play_ev.write(BallInPlayEvent {
         kind,

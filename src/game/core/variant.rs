@@ -10,6 +10,7 @@
 use bevy::math::Vec3;
 use bevy::prelude::{Reflect, Resource};
 
+use crate::game::park::{Zone, ZoneOutcome};
 use crate::game::rules::{HALF_DIAGONAL, PITCH_DISTANCE};
 
 /// Standard-park set depth of the second baseman and shortstop: 44.5 m along
@@ -332,6 +333,11 @@ pub struct FieldSpec {
     pub batting_zoom_target: Vec3,
     /// Which scenery routine dresses the set.
     pub scenery: Scenery,
+    /// The park's zones (`game::park`): houses, hedges, backyards. Empty
+    /// keeps the classic radial fence ([`crate::game::rules::fence_at`]) as
+    /// the home-run line; a non-empty list calls home runs from the zones
+    /// alone (`rules::classify_flight`), and its solid zones get colliders.
+    pub zones: Vec<Zone>,
 }
 
 impl FieldSpec {
@@ -531,6 +537,7 @@ impl VariantId {
                 batting_zoom_eye: Vec3::new(0.2, 1.25, -2.0),
                 batting_zoom_target: Vec3::new(-0.15, 0.6, 6.0),
                 scenery: Scenery::Stadium,
+                zones: Vec::new(),
             },
             // A front lawn: four bases across the lawn corners, the defense
             // strung out over the sidewalks and the neighbours' yards, and a
@@ -588,9 +595,142 @@ impl VariantId {
                 batting_zoom_eye: Vec3::new(0.2, 1.25, -2.0),
                 batting_zoom_target: Vec3::new(-0.15, 0.6, 6.0),
                 scenery: Scenery::FrontYard,
+                zones: front_yard_zones(),
             },
         }
     }
+}
+
+// ── Front yard layout ─────────────────────────────────────────────────────────
+
+/// One house on the front-yard set: walls plus a roof slab. The scenery
+/// (`present::field::stadium::spawn_front_yard`) draws exactly these boxes
+/// and [`front_yard_zones`] turns the same numbers into zones, so what the
+/// ball hits is what the player sees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct YardHouse {
+    /// Footprint centre (x, z).
+    pub x: f32,
+    pub z: f32,
+    /// Wall box: width (X), height (Y), depth (Z).
+    pub walls: Vec3,
+    /// Roof slab: width, thickness, depth; sits centred at `roof_y`.
+    pub roof: Vec3,
+    pub roof_y: f32,
+    /// Across the street (in the field of play) rather than behind home.
+    pub across_street: bool,
+    /// Painted like the neighbours' houses (blue-grey) rather than ours.
+    pub neighbour_paint: bool,
+}
+
+const fn across(x: f32, neighbour_paint: bool) -> YardHouse {
+    YardHouse {
+        x,
+        z: 44.0,
+        walls: Vec3::new(14.0, 5.5, 7.0),
+        roof: Vec3::new(15.0, 1.2, 8.0),
+        roof_y: 6.2,
+        across_street: true,
+        neighbour_paint,
+    }
+}
+
+/// The houses on the front-yard set: our house and its neighbours behind
+/// home, and the row across the street whose roofs are the home-run line.
+pub const FRONT_YARD_HOUSES: [YardHouse; 8] = [
+    YardHouse {
+        x: 0.0,
+        z: -16.5,
+        walls: Vec3::new(14.0, 5.0, 7.0),
+        roof: Vec3::new(15.0, 1.2, 8.0),
+        roof_y: 5.6,
+        across_street: false,
+        neighbour_paint: false,
+    },
+    YardHouse {
+        x: -30.0,
+        z: -16.5,
+        walls: Vec3::new(12.0, 5.0, 7.0),
+        roof: Vec3::new(13.0, 1.2, 8.0),
+        roof_y: 5.6,
+        across_street: false,
+        neighbour_paint: true,
+    },
+    YardHouse {
+        x: 30.0,
+        z: -16.5,
+        walls: Vec3::new(12.0, 5.0, 7.0),
+        roof: Vec3::new(13.0, 1.2, 8.0),
+        roof_y: 5.6,
+        across_street: false,
+        neighbour_paint: true,
+    },
+    across(-44.0, false),
+    across(-22.0, true),
+    across(0.0, true),
+    across(22.0, true),
+    across(44.0, false),
+];
+
+/// The front yard's side hedges: (centre, size).
+pub const FRONT_YARD_HEDGES: [(Vec3, Vec3); 2] = [
+    (Vec3::new(16.0, 0.5, 10.0), Vec3::new(0.8, 1.0, 16.0)),
+    (Vec3::new(-16.0, 0.5, 10.0), Vec3::new(0.8, 1.0, 16.0)),
+];
+
+/// Where the backyards behind the row across the street begin: past the
+/// houses' back eaves. A fly that reaches them — over a roof or between two
+/// houses — is gone.
+pub const FRONT_YARD_BACKYARD_Z: f32 = 48.0;
+
+/// The front yard's zones: every house (walls and roof) is solid; the row
+/// across the street is the home-run line, as are the backyards behind it;
+/// our own houses behind home and the hedges are solid but in play.
+pub fn front_yard_zones() -> Vec<Zone> {
+    let mut zones = Vec::new();
+    for (i, h) in FRONT_YARD_HOUSES.iter().enumerate() {
+        let outcome = if h.across_street {
+            ZoneOutcome::HomeRun
+        } else {
+            ZoneOutcome::InPlay
+        };
+        zones.push(Zone::block(
+            format!("house {i} walls"),
+            Vec3::new(h.x, 0.0, h.z),
+            h.walls,
+            outcome,
+            true,
+        ));
+        let mut roof = Zone::block(
+            format!("house {i} roof"),
+            Vec3::new(h.x, 0.0, h.z),
+            h.roof,
+            outcome,
+            true,
+        );
+        roof.y_min = h.roof_y - h.roof.y / 2.0;
+        roof.y_max = h.roof_y + h.roof.y / 2.0;
+        zones.push(roof);
+    }
+    for (i, (center, size)) in FRONT_YARD_HEDGES.iter().enumerate() {
+        zones.push(Zone::block(
+            format!("hedge {i}"),
+            *center,
+            *size,
+            ZoneOutcome::InPlay,
+            true,
+        ));
+    }
+    let mut backyards = Zone::block(
+        "backyards",
+        Vec3::new(0.0, 0.0, FRONT_YARD_BACKYARD_Z + 100.0),
+        Vec3::new(200.0, 1000.0, 200.0),
+        ZoneOutcome::HomeRun,
+        false,
+    );
+    backyards.y_min = 0.0;
+    zones.push(backyards);
+    zones
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

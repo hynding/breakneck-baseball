@@ -432,3 +432,124 @@ fn the_power_grade_moves_the_longest_drive_only_a_little() {
     assert!(strong < 525.0, "80 power longest {strong:.0} ft");
     assert!(weak > 420.0, "20 power longest {weak:.0} ft");
 }
+
+// ── Park zones (front yard) ───────────────────────────────────────────────
+
+fn yard_flight(speed: f32, launch_deg: f32, yaw_deg: f32) -> FlightTrace {
+    let (l, y) = (launch_deg.to_radians(), yaw_deg.to_radians());
+    let vel = Vec3::new(y.sin() * l.cos(), l.sin(), y.cos() * l.cos()) * speed;
+    super::super::predict_flight(
+        vel,
+        hit_spin(vel),
+        BALL_DRAG_FACTOR,
+        crate::game::ball::MAGNUS_FACTOR,
+        Vec3::ZERO,
+        &crate::game::variant::VariantId::FrontYard.field().zones,
+    )
+}
+
+#[test]
+fn zoneless_park_classifies_a_flight_exactly_as_before() {
+    let field = std_field();
+    assert!(field.zones.is_empty());
+    for (speed, deg) in [(20.0, 20.0), (32.0, 50.0), (45.0, 30.0), (55.0, 25.0)] {
+        let vel = vel_at(deg, speed);
+        let spin = hit_spin(vel);
+        let (landing, hang) = predict_landing(
+            vel,
+            spin,
+            BALL_DRAG_FACTOR,
+            crate::game::ball::MAGNUS_FACTOR,
+            Vec3::ZERO,
+        );
+        let trace = super::super::predict_flight(
+            vel,
+            spin,
+            BALL_DRAG_FACTOR,
+            crate::game::ball::MAGNUS_FACTOR,
+            Vec3::ZERO,
+            &[],
+        );
+        assert_eq!((trace.landing, trace.hang_time), (landing, hang));
+        assert_eq!(trace.hit, None);
+        assert_eq!(
+            classify_flight(&trace, &field),
+            classify_contact(landing, &field)
+        );
+    }
+}
+
+#[test]
+fn front_yard_fly_into_the_house_across_the_street_is_a_home_run() {
+    let field = crate::game::variant::VariantId::FrontYard.field();
+    // Straightaway, rising gently: sweep the speed until the flight first
+    // reaches the house row across the street (z 40–48).
+    let trace = (20..80)
+        .map(|s| yard_flight(s as f32 * 0.5, 15.0, 0.0))
+        .find(|t| t.hit.is_some())
+        .expect("some speed reaches the houses");
+    let hit = trace.hit.unwrap();
+    let zone = &field.zones[hit.zone];
+    assert!(
+        zone.name.starts_with("house"),
+        "first touch {:?}",
+        zone.name
+    );
+    assert!(zone.solid);
+    // A solid zone ends the predicted flight at the wall.
+    assert!(
+        (39.9..=48.1).contains(&trace.landing.z),
+        "flight stops at the house: {:?}",
+        trace.landing
+    );
+    assert_eq!(classify_flight(&trace, &field), ContactKind::HomeRun);
+}
+
+#[test]
+fn front_yard_shot_between_houses_into_a_backyard_is_a_home_run() {
+    let field = crate::game::variant::VariantId::FrontYard.field();
+    // The gap between the houses at x = 0 and x = 22 is centred on x = 11
+    // where the row stands (z = 44).
+    let yaw = (11.0_f32 / 44.0).atan().to_degrees();
+    let trace = yard_flight(40.0, 12.0, yaw);
+    let hit = trace.hit.expect("reaches the backyards");
+    assert_eq!(field.zones[hit.zone].name, "backyards", "{:?}", hit);
+    assert!(!field.zones[hit.zone].solid);
+    assert_eq!(classify_flight(&trace, &field), ContactKind::HomeRun);
+}
+
+#[test]
+fn front_yard_short_fly_stays_live() {
+    let field = crate::game::variant::VariantId::FrontYard.field();
+    let trace = yard_flight(14.0, 30.0, 0.0);
+    assert_eq!(trace.hit, None, "lands on the lawn: {:?}", trace.landing);
+    assert_eq!(
+        classify_flight(&trace, &field),
+        ContactKind::Live { fair: true }
+    );
+}
+
+#[test]
+fn front_yard_house_in_foul_ground_is_not_a_home_run() {
+    let mut field = crate::game::variant::VariantId::FrontYard.field();
+    // Narrow fair ground so the house row's ends fall foul.
+    field.fair_half_angle = 10.0_f32.to_radians();
+    let hit_zone = field
+        .zones
+        .iter()
+        .position(|z| z.name == "house 7 walls")
+        .unwrap();
+    let trace = FlightTrace {
+        landing: Vec3::new(37.0, 0.0, 41.0),
+        hang_time: 2.0,
+        hit: Some(crate::game::park::ZoneHit {
+            zone: hit_zone,
+            pos: Vec3::new(37.0, 2.0, 41.0),
+            time: 2.0,
+        }),
+    };
+    assert_eq!(
+        classify_flight(&trace, &field),
+        ContactKind::Live { fair: false }
+    );
+}

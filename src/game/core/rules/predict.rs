@@ -4,6 +4,7 @@
 use bevy::math::{Vec2, Vec3};
 use bevy::prelude::Resource;
 
+use crate::game::park::{Zone, ZoneHit, first_entry};
 use crate::game::variant::{FieldSpec, PaceTuning};
 
 use super::{CONTACT_HEIGHT, GRAVITY};
@@ -217,7 +218,8 @@ pub fn predict_landing(
 }
 
 /// [`predict_landing`] from an arbitrary mid-flight state — what a chasing
-/// fielder re-plans against every frame as the live ball bends.
+/// fielder re-plans against every frame as the live ball bends. Ignores park
+/// zones; [`trace_flight`] is the zone-aware form.
 pub fn predict_landing_from(
     start: Vec3,
     vel: Vec3,
@@ -226,11 +228,65 @@ pub fn predict_landing_from(
     magnus_factor: f32,
     wind: Vec3,
 ) -> (Vec3, f32) {
+    let trace = trace_flight(start, vel, spin, drag_factor, magnus_factor, wind, &[]);
+    (trace.landing, trace.hang_time)
+}
+
+/// [`trace_flight`] from contact — the call [`predict_landing`] makes, with
+/// the park's zones in the way.
+pub fn predict_flight(
+    vel: Vec3,
+    spin: Vec3,
+    drag_factor: f32,
+    magnus_factor: f32,
+    wind: Vec3,
+    zones: &[Zone],
+) -> FlightTrace {
+    trace_flight(
+        Vec3::new(0.0, CONTACT_HEIGHT, 0.0),
+        vel,
+        spin,
+        drag_factor,
+        magnus_factor,
+        wind,
+        zones,
+    )
+}
+
+/// A predicted flight traced through the park's zones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlightTrace {
+    /// Where the ball comes down (y = 0) — or, when it first runs into a
+    /// solid zone, the ground point under that touch: the ball caroms off
+    /// there, so that is where a fielder should go.
+    pub landing: Vec3,
+    /// Seconds until that landing (or touch).
+    pub hang_time: f32,
+    /// The first zone touched on the fly, if any.
+    pub hit: Option<ZoneHit>,
+}
+
+/// Integrates the flight exactly as [`predict_landing_from`] does, testing
+/// each step's segment against `zones` ([`crate::game::park::first_entry`]):
+/// the trace stops at the first zone touched on the fly. A non-solid zone
+/// (an area such as a backyard) is reported at its entry but the ball flies
+/// on to its landing; a solid one (a house) ends the flight at the touch.
+/// With no zones this is the classic landing prediction, bit for bit.
+pub fn trace_flight(
+    start: Vec3,
+    vel: Vec3,
+    spin: Vec3,
+    drag_factor: f32,
+    magnus_factor: f32,
+    wind: Vec3,
+    zones: &[Zone],
+) -> FlightTrace {
     let mut pos = start;
     let mut v = vel;
     let mut spin = spin;
     let dt = 1.0 / 120.0;
     let mut t = 0.0;
+    let mut hit: Option<ZoneHit> = None;
     while pos.y > 0.0 && t < 15.0 {
         let speed = v.length();
         v += -drag_factor * speed * v * dt;
@@ -241,10 +297,33 @@ pub fn predict_landing_from(
         spin /= 1.0 + dt * SPIN_DAMPING;
         v += wind_accel(v, wind) * dt;
         v.y -= GRAVITY * dt;
-        pos += v * dt;
+        let next = pos + v * dt;
+        if hit.is_none()
+            && let Some((zone, f)) = first_entry(zones, pos, next)
+        {
+            let at = pos + (next - pos) * f;
+            let time = t + dt * f;
+            hit = Some(ZoneHit {
+                zone,
+                pos: at,
+                time,
+            });
+            if zones[zone].solid {
+                return FlightTrace {
+                    landing: Vec3::new(at.x, 0.0, at.z),
+                    hang_time: time,
+                    hit,
+                };
+            }
+        }
+        pos = next;
         t += dt;
     }
-    (Vec3::new(pos.x, 0.0, pos.z), t)
+    FlightTrace {
+        landing: Vec3::new(pos.x, 0.0, pos.z),
+        hang_time: t,
+        hit,
+    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

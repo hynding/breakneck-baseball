@@ -43,7 +43,8 @@ Untouched pitches really end in the mitt: `flow::catcher_receives` stops the bal
 ## Live resolution
 
 Ball-in-play outcomes are resolved **live**, not at contact: contact settles only what physics
-settles (a home run over the fence via `rules::classify_contact`); `src/game/sim/fielding.rs`
+settles (a home run over the fence, or into a home-run zone such as a front-yard roof, via
+`rules::classify_flight`); `src/game/sim/fielding.rs`
 runs a real chase (the assigned fielder re-plans its intercept from the live ball each frame,
 free fielders cover the bases, the next-best fielder backs up the play) and reports physical
 milestones as `flow::LiveBallEvent`s (caught / landed / thrown / settled); `flow::resolve_live_play`

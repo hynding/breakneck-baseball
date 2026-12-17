@@ -5,7 +5,9 @@ use bevy::math::{Vec2, Vec3};
 
 use crate::game::variant::{FieldSpec, Ruleset};
 
-use super::{INFIELD_GATHER_RADIUS, TAG_UP_MIN_DIST, fence_at, is_fair};
+use crate::game::park::ZoneOutcome;
+
+use super::{FlightTrace, INFIELD_GATHER_RADIUS, TAG_UP_MIN_DIST, fence_at, is_fair};
 
 // ── Live-play resolution ──────────────────────────────────────────────────────
 
@@ -31,6 +33,27 @@ pub fn classify_contact(landing: Vec3, field: &FieldSpec) -> ContactKind {
         return ContactKind::HomeRun;
     }
     ContactKind::Live { fair }
+}
+
+/// Classifies contact from a zone-aware [`FlightTrace`]. A park with no
+/// zones is [`classify_contact`] on the trace's landing, unchanged. A park
+/// with zones calls its home runs from them alone: the first zone the ball
+/// touches on the fly is a home run when its outcome is
+/// [`ZoneOutcome::HomeRun`] and the touch is fair (a roof down the line in
+/// foul ground is just a foul ball). Everything else stays live.
+pub fn classify_flight(trace: &FlightTrace, field: &FieldSpec) -> ContactKind {
+    if field.zones.is_empty() {
+        return classify_contact(trace.landing, field);
+    }
+    if let Some(hit) = trace.hit
+        && field.zones[hit.zone].outcome == ZoneOutcome::HomeRun
+        && is_fair(hit.pos, field)
+    {
+        return ContactKind::HomeRun;
+    }
+    ContactKind::Live {
+        fair: is_fair(trace.landing, field),
+    }
 }
 
 // ── Baserunning reads after contact ───────────────────────────────────────────

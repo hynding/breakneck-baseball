@@ -417,14 +417,17 @@ fn chase_and_gather(
         }
         // Still in the air: re-plan the intercept from the live ball state —
         // this is where the chaser "adjusts" as drag and Magnus bend the ball.
-        let (landing, _) = rules::predict_landing_from(
+        // Zone-aware: a fly headed into a house is played off the wall.
+        let landing = rules::trace_flight(
             ball_pos,
             ball_vel.linvel,
             ball_vel.angvel,
             BALL_DRAG_FACTOR,
             MAGNUS_FACTOR,
             wind.0,
-        );
+            &field.zones,
+        )
+        .landing;
         if let Ok((_, _, mut intent)) = fielders.get_mut(chaser) {
             intent.target = Some(cap_inside_fence(landing, &field, INTERCEPT_FENCE_MARGIN));
             intent.speed = chase_speed(&grades, chaser, &ruleset.pace);

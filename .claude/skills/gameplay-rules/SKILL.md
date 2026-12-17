@@ -51,7 +51,7 @@ before changing behavior — most "bugs" here are deliberate design.
    meets the ball. Three input adapters in `sim/batting.rs` (Classic / Swing Meter / PCI) feed one
    `SwingCommands` seam; `adapt_swings` chains between `wind_up` and `pitch_live`.
    **The CPU always bats Classic** (`batting::style_for`).
-4. **Live play** — contact settles only what physics settles (HR via `rules::classify_contact`).
+4. **Live play** — contact settles only what physics settles (HR via `rules::classify_flight`: the radial fence, or in a park with zones — `game::park`, `FieldSpec::zones` — the first zone the predicted flight touches on the fly; solid zones are colliders too).
    `sim/fielding.rs` runs a real chase and reports milestones as `flow::LiveBallEvent`s;
    `flow::resolve_live_play` turns them into the call via pure race functions (`resolve_catch`,
    `resolve_thrown`). A thrown resolution is **decided at the throw, announced at the arrival**

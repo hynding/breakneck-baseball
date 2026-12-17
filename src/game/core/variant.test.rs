@@ -238,3 +238,42 @@ fn result_pause_table_orders_the_beats() {
     assert_eq!(secs(ResultBeat::InPlay), pace.result_secs);
     assert_eq!(secs(ResultBeat::Pickoff), pace.result_secs);
 }
+
+#[test]
+fn only_the_front_yard_has_park_zones() {
+    assert!(VariantId::Standard.field().zones.is_empty());
+    let zones = VariantId::FrontYard.field().zones;
+    // Walls + roof for every house, the two hedges, the backyards.
+    assert_eq!(
+        zones.len(),
+        FRONT_YARD_HOUSES.len() * 2 + FRONT_YARD_HEDGES.len() + 1
+    );
+}
+
+#[test]
+fn front_yard_home_run_line_is_the_row_across_the_street() {
+    use crate::game::park::ZoneOutcome;
+    for zone in VariantId::FrontYard.field().zones {
+        let across = zone.centroid().y > 0.0 && zone.name.starts_with("house");
+        let backyard = zone.name == "backyards";
+        let expect = if across || backyard {
+            ZoneOutcome::HomeRun
+        } else {
+            ZoneOutcome::InPlay
+        };
+        assert_eq!(zone.outcome, expect, "{}", zone.name);
+        assert_eq!(zone.solid, !backyard, "{}", zone.name);
+    }
+}
+
+#[test]
+fn front_yard_backyards_start_behind_the_houses() {
+    for h in FRONT_YARD_HOUSES.iter().filter(|h| h.across_street) {
+        let back = h.z + h.walls.z.max(h.roof.z) / 2.0;
+        assert!(
+            back <= FRONT_YARD_BACKYARD_Z,
+            "house at x={} reaches z={back}",
+            h.x
+        );
+    }
+}

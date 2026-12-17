@@ -313,15 +313,16 @@ fn build_snapshot(
         vel: vel.linvel,
         predicted_landing: (state.contact.is_some() && !state.bounced && in_flight.is_some()).then(
             || {
-                rules::predict_landing_from(
+                rules::trace_flight(
                     tf.translation,
                     vel.linvel,
                     vel.angvel,
                     BALL_DRAG_FACTOR,
                     MAGNUS_FACTOR,
                     facts.wind.0,
+                    &facts.field.zones,
                 )
-                .0
+                .landing
             },
         ),
     });
