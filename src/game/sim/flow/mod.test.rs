@@ -135,6 +135,7 @@ fn track_mojo_scores_each_finished_plate_appearance() {
     })
     .init_resource::<BattingOrder>()
     .init_resource::<Mojo>()
+    .init_resource::<MojoWatch>()
     .add_systems(Update, track_mojo);
     app.update(); // the watch starts on the leadoff hitter
 
