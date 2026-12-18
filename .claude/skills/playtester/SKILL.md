@@ -76,8 +76,12 @@ Read `reference/baseball-checklist.md` before the first pitch. In short:
   (four of these in parallel cover 16 games), then `python3 tools/playtest_audit.py /tmp/rs/g_*.jsonl`.
   It checks every banner against the scoreboard before and after: counts, outs, forced runners,
   "runners + batter = runners + runs + outs", who bats when, when the game ends.
-- **Phone size**: resize the window to 390x844 and 844x390 and use `PT.tap`/`PT.swipe`. Say in the
-  report that this is a desktop browser at phone size, not a phone: DPI, thumbs and GPU differ.
+- **Phone size**: resize the window to 390x844 and 844x390, reload, and use `PT.tap`/`PT.swipe`
+  (the page's own Play button needs a real click). A one-finger drag aims; a second finger is the
+  action. Check one tap against a menu row before trusting the rest. Say in the report that this
+  is a desktop browser at phone size, not a phone: DPI, thumbs and GPU differ.
+- **Round 2 is allowed to fail.** The first keyboard-pitching fix passed its unit tests and still
+  threw balls and hit batters live; it took three passes. Replay until the log shows it.
 
 ## Habits that make the notes trustworthy
 
