@@ -163,9 +163,15 @@ pub fn apply_batted_out(
         thrown_out_home: false,
     };
     match kind {
-        // A pegged batter is the yard's out at first: the forced runners
-        // made their posts.
-        OutKind::Ground | OutKind::Pegged => {
+        // A pegged batter: the forced runners made their next posts; the
+        // rest stayed touching theirs (`resolve_peg`).
+        OutKind::Pegged => {
+            if play.outs < outs_left {
+                play.runs = advance_walk(bases);
+                let _batter = bases.take(0);
+            }
+        }
+        OutKind::Ground => {
             // The defense took the sure out at first; unless the play ends
             // the inning, everyone else moved up a base.
             if play.outs < outs_left {

@@ -200,15 +200,13 @@ fn knock_down(
     time: Res<Time>,
     field: Res<FieldSpec>,
     cars: Query<(&Car, &Transform)>,
-    mut fielders: Query<
-        (
-            Entity,
-            &Transform,
-            &mut crate::game::animation::MoveIntent,
-            Option<&Knocked>,
-        ),
-        With<Fielder>,
-    >,
+    mut fielders: Query<(
+        Entity,
+        &Fielder,
+        &Transform,
+        &mut crate::game::animation::MoveIntent,
+        Option<&Knocked>,
+    )>,
     mut hits: MessageWriter<CarHit>,
     mut commands: Commands,
 ) {
@@ -216,10 +214,13 @@ fn knock_down(
         return;
     };
     let now = time.elapsed_secs();
-    for (entity, tf, mut intent, knocked) in &mut fielders {
+    for (entity, fielder, tf, mut intent, knocked) in &mut fielders {
         match knocked {
             Some(k) if now >= k.until => {
+                // Back up: walk back to his spot (a play still live hands
+                // him a new target next frame anyway).
                 commands.entity(entity).remove::<Knocked>();
+                intent.target = field.fielder_positions.get(fielder.index).copied();
             }
             Some(_) => {
                 intent.target = None;

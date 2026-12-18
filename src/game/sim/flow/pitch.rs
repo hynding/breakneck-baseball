@@ -434,6 +434,7 @@ pub(super) fn wind_up(
         play.duel.jump_lead_m = lead.lead_m;
         // The catcher's arm for the steal race: the fielder stationed behind
         // the plate (z < 0); a park without one throws an average arm.
+        play.duel.no_catcher = !field.fielder_positions.iter().any(|spot| spot.z < 0.0);
         play.duel.catcher_arm = field
             .fielder_positions
             .iter()
@@ -753,7 +754,7 @@ fn judge_take(
 /// the runners are already moving up. `false` (nothing happens) with the
 /// bases empty, or once the call ended the half-inning.
 fn got_away(cross: Vec2, play: &mut Play, ump: &mut Umpire) -> bool {
-    if !rules::gets_by_catcher(cross) || !ump.runners_aboard() {
+    if play.duel.no_catcher || !rules::gets_by_catcher(cross) || !ump.runners_aboard() {
         return false;
     }
     ump.wild_pitch();
@@ -773,7 +774,8 @@ fn judge_whiff(
 ) -> ResultBeat {
     // Swinging through a pitch in the dirt with first base open: the
     // catcher can't hold strike three and the batter runs.
-    let dropped = rules::drops_third_strike(cross, ump.bases_occupied(0));
+    // No catcher, no dropped third (the yard).
+    let dropped = !play.duel.no_catcher && rules::drops_third_strike(cross, ump.bases_occupied(0));
     let call = ump.add_strike(true, dropped);
     play.pitch.last_strike_call = Some(call);
     // The catcher gloves everything except the strike three that got away

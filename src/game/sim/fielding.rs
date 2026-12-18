@@ -204,6 +204,25 @@ fn cap_inside_fence(target: Vec3, field: &FieldSpec, margin: f32) -> Vec3 {
     crate::game::park::keep_fielder_out(&field.zones, capped, margin)
 }
 
+/// [`cap_inside_fence`] for the chaser running down a loose ball: he may
+/// hop a fence that only bars fielders from *standing* there (the yard's
+/// pickets) to fetch it, but still not run through a house.
+fn cap_loose_ball(target: Vec3, field: &FieldSpec, margin: f32) -> Vec3 {
+    let flat = Vec2::new(target.x, target.z);
+    let max = rules::fence_at(target, field) - margin;
+    let capped = if flat.length() > max {
+        let capped = flat.normalize_or_zero() * max;
+        Vec3::new(capped.x, 0.0, capped.y)
+    } else {
+        target
+    };
+    if field.zones.iter().all(|z| !z.solid) {
+        return capped;
+    }
+    let walls: Vec<_> = field.zones.iter().filter(|z| z.solid).cloned().collect();
+    crate::game::park::keep_fielder_out(&walls, capped, margin)
+}
+
 /// World position of covered base `base` (`base_count()` = home plate).
 fn cover_pos(field: &FieldSpec, base: usize) -> Vec3 {
     field.bag(base)
@@ -352,12 +371,31 @@ fn chase_and_gather(
     mut ball_q: Query<(Entity, &Transform, &mut Velocity), With<Baseball>>,
     mut fielders: Query<(Entity, &Transform, &mut MoveIntent), With<Fielder>>,
     grades: Query<&FielderGrades>,
+    knocked: Query<(), With<crate::game::traffic::Knocked>>,
     mut reports: MessageWriter<LiveBallEvent>,
     mut commands: Commands,
 ) {
     let PlayState::Chasing { chaser, bounced } = active.state else {
         return;
     };
+    // A car took the chaser out: the nearest fielder still standing takes
+    // the ball over (nobody, if every one is down — the play clock calls it).
+    if knocked.contains(chaser) {
+        let ball = ball_q.single().map(|(_, tf, _)| tf.translation);
+        if let Ok(ball) = ball
+            && let Some((next, _)) = fielders
+                .iter()
+                .filter(|(e, _, _)| !knocked.contains(*e))
+                .map(|(e, tf, _)| (e, horizontal_distance(tf.translation, ball)))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        {
+            active.state = PlayState::Chasing {
+                chaser: next,
+                bounced,
+            };
+        }
+        return;
+    }
     // The play was called (foul, or the clock ran out): stop performing.
     if play.phase != Phase::InPlay {
         return;
@@ -477,7 +515,7 @@ fn chase_and_gather(
         let spot =
             rules::ground_intercept_from(tf.translation, ball_pos, ball_vel.linvel, &ruleset.pace)
                 .unwrap_or(ball_pos);
-        intent.target = Some(cap_inside_fence(spot, &field, GROUND_FENCE_MARGIN));
+        intent.target = Some(cap_loose_ball(spot, &field, GROUND_FENCE_MARGIN));
         intent.speed = chase_speed(&grades, chaser, &ruleset.pace);
     }
 }
@@ -499,6 +537,7 @@ fn hold_and_throw(
     mut ball_q: Query<(&mut Transform, &mut Velocity), With<Baseball>>,
     fielders: FielderSpots,
     grades: Query<&FielderGrades>,
+    knocked: Query<(), With<crate::game::traffic::Knocked>>,
     mut reports: MessageWriter<LiveBallEvent>,
     mut commands: Commands,
 ) {
@@ -617,7 +656,7 @@ fn hold_and_throw(
         .or_else(|| {
             fielders
                 .iter()
-                .filter(|(entity, _)| *entity != holder)
+                .filter(|(entity, _)| *entity != holder && !knocked.contains(*entity))
                 .min_by(|a, b| {
                     horizontal_distance(a.1.translation, target_pos)
                         .total_cmp(&horizontal_distance(b.1.translation, target_pos))

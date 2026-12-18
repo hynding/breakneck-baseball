@@ -473,6 +473,15 @@ fn keyboard_intent(keyboard: &ButtonInput<KeyCode>, scheme: KeyScheme) -> TeamIn
         ),
     };
     let secondary = scheme.secondary_key();
+    // MacBook keyboards have no Right Ctrl: Right Option/Alt is player
+    // two's action too.
+    let alt_action = match scheme {
+        KeyScheme::Primary => None,
+        KeyScheme::Secondary => Some(KeyCode::AltRight),
+    };
+    let action_pressed =
+        keyboard.just_pressed(action) || alt_action.is_some_and(|k| keyboard.just_pressed(k));
+    let action_down = keyboard.pressed(action) || alt_action.is_some_and(|k| keyboard.pressed(k));
 
     let mut aim = Vec2::ZERO;
     if keyboard.pressed(up) {
@@ -493,8 +502,8 @@ fn keyboard_intent(keyboard: &ButtonInput<KeyCode>, scheme: KeyScheme) -> TeamIn
         // diagonal |aim| of 1.41 — a wider pitch envelope and a ~41% faster
         // diagonal PCI cursor than any pad player could reach (TODO 73).
         aim: aim.clamp_length_max(1.0),
-        action: keyboard.just_pressed(action),
-        action_held: keyboard.pressed(action),
+        action: action_pressed,
+        action_held: action_down,
         secondary: keyboard.just_pressed(secondary),
         tactic: keyboard.just_pressed(scheme.tactic_key()),
         ..default()

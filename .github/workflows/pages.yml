@@ -103,6 +103,12 @@ jobs:
           SIZE=${{ steps.wasmopt.outputs.wasm_size }}
           sed -i "s/const EXPECTED_WASM_BYTES = 0;/const EXPECTED_WASM_BYTES = ${SIZE};/" web/index.html
           grep -q "EXPECTED_WASM_BYTES = ${SIZE}" web/index.html
+          # Cache-bust the glue and the wasm per deploy, so a browser or the
+          # CDN never pairs a cached glue with a new wasm (wasm-bindgen glue
+          # and module must match exactly).
+          sed -i "s|'./out/breakneck-baseball.js'|'./out/breakneck-baseball.js?v=${GITHUB_SHA}'|; s|'./out/breakneck-baseball_bg.wasm'|'./out/breakneck-baseball_bg.wasm?v=${GITHUB_SHA}'|" web/index.html
+          grep -q "breakneck-baseball.js?v=${GITHUB_SHA}" web/index.html
+          grep -q "breakneck-baseball_bg.wasm?v=${GITHUB_SHA}" web/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

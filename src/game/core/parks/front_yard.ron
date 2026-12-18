@@ -35,8 +35,10 @@ ParkFile(
         fence_center: 48.0,
         hit_scale: 0.4,
         peg_radius: 4.5,
-        // Pitcher + three: up and down the street and across it.
-        fielder_positions: [(-14.0, 0.0, 25.0), (9.0, 0.0, 25.0), (-3.0, 0.0, 36.0)],
+        // Pitcher + three: two on the near sidewalk either side of him, one
+        // across the street. Nobody stands in a lane — a car only gets a
+        // fielder who runs into the road after the ball.
+        fielder_positions: [(-14.0, 0.0, 21.0), (9.0, 0.0, 21.0), (-3.0, 0.0, 36.0)],
         umpire_positions: [(0.0, 0.0, -2.2)],
         bounds: 90.0,
         broadcast_eye: (0.0, 7.0, -12.0),

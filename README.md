@@ -37,7 +37,7 @@ the device you last used.
 | Input | P1 keyboard | P2 keyboard | Gamepad |
 |---|---|---|---|
 | Aim | `WASD` | Arrow keys | Left stick / D-pad |
-| Action (pitch / swing) | `Space` | `Right Ctrl` | South button (A / ✕) |
+| Action (pitch / swing) | `Space` | `Right Ctrl` or `Right Option/Alt` | South button (A / ✕) |
 | Running game (pickoff / steal) | `E` | `Right Shift` | East button (B / ○) |
 | Camera framing | `V` (cycles four duel views) | — | — |
 | Pause / substitution board | `Esc` | `Esc` | Start |

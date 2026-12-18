@@ -689,3 +689,19 @@ fn a_walk_off_needing_two_runs_counts_both() {
     assert_eq!(cap_walk_off_runs(&mut score, needed, 0), 0);
     assert_eq!(score.home_runs, 2);
 }
+
+#[test]
+fn a_pegged_batter_moves_only_the_forced_runners() {
+    // Runner on third, unforced: he stays touching his post.
+    let mut score = batting_home(0);
+    let mut bases = with(&[2]);
+    let play = apply_batted_out(&mut score, &mut bases, &std_rules(), OutKind::Pegged, false);
+    assert_eq!((play.outs, play.runs), (1, 0));
+    assert!(bases.is_occupied(2) && !bases.is_occupied(0));
+    // Runners on first and third: first is forced to second, third holds.
+    let mut score = batting_home(0);
+    let mut bases = with(&[0, 2]);
+    let play = apply_batted_out(&mut score, &mut bases, &std_rules(), OutKind::Pegged, false);
+    assert_eq!(play.runs, 0);
+    assert!(!bases.is_occupied(0) && bases.is_occupied(1) && bases.is_occupied(2));
+}
