@@ -45,7 +45,7 @@ the device you last used.
 **Pitching** — hold an aim direction and press action to release. The dominant
 aim axis picks the pitch: up = fastball, down = curveball, left = slider,
 right = sinker, neutral = changeup. Aim keeps steering location too, so
-aiming high *means* throwing the heater upstairs. A key throws each pitch to
+aiming high *means* throwing the heater upstairs. A key or a touch drag throws each pitch to
 the edge of the zone; a stick at full tilt throws it off the plate (the waste
 pitch, and inside, the hit batter). From the behind-the-pitcher view left and
 right trade pitches, because aim stays screen-relative; the on-screen legend

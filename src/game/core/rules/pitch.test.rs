@@ -280,6 +280,15 @@ fn a_key_throws_the_pitch_it_names_to_the_edge_of_the_zone() {
 }
 
 #[test]
+fn a_touch_drag_with_a_little_drift_stays_the_pitch_it_meant() {
+    // A thumb dragging up wanders a few pixels sideways: still a fastball,
+    // not a slider.
+    let thrown = key_pitch_aim(Vec2::new(-0.12, 0.99), true);
+    assert_eq!(thrown, Vec2::new(0.0, KEY_PITCH_AIM));
+    assert_eq!(PitchKind::from_aim(thrown), PitchKind::Fastball);
+}
+
+#[test]
 fn a_stick_keeps_its_full_deflection() {
     // The waste pitch off the plate is a stick's to throw.
     let full = Vec2::new(-1.0, 0.0);

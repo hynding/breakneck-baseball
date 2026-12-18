@@ -39,3 +39,22 @@ fn the_finished_bottom_half_stays_up_with_three_outs() {
         (3, false, 3)
     );
 }
+
+#[test]
+fn a_second_games_score_line_is_written_though_the_score_did_not_change() {
+    let mut app = App::new();
+    app.init_resource::<HudScore>()
+        .add_systems(Update, update_score_text);
+    let first = app.world_mut().spawn((ScoreText, Text::new(""))).id();
+    app.update();
+    app.update();
+    // Back to the menu and into a new game: the HUD is spawned again, and
+    // the resource still reads the same 0-0.
+    app.world_mut().despawn(first);
+    let second = app.world_mut().spawn((ScoreText, Text::new(""))).id();
+    app.update();
+    assert_eq!(
+        app.world().get::<Text>(second).unwrap().0,
+        "AWAY 0   HOME 0"
+    );
+}

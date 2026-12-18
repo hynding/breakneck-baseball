@@ -82,10 +82,20 @@
       c.dispatchEvent(new TouchEvent(type, { touches: live, targetTouches: live, changedTouches: [t], bubbles: true, cancelable: true }));
     }
     const ptype = { touchstart: 'pointerdown', touchmove: 'pointermove', touchend: 'pointerup' }[type];
-    c.dispatchEvent(new PointerEvent(ptype, {
+    const ev = new PointerEvent(ptype, {
       pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true,
-      pressure: type === 'touchend' ? 0 : 0.5, button: 0, buttons: type === 'touchend' ? 0 : 1,
-    }));
+      pressure: type === 'touchend' ? 0 : 0.5, button: type === 'touchmove' ? -1 : 0, buttons: type === 'touchend' ? 0 : 1,
+    });
+    // winit reads a move through getCoalescedEvents(), which is empty on a
+    // synthetic event: without this a drag never moves and every aim is zero.
+    ev.getCoalescedEvents = () => [ev];
+    // Under device emulation Chrome halves a synthetic event's offsetX/Y
+    // (seen at DPR 2: client 384 -> offset 192), and winit reads the offset:
+    // every tap landed at half its coordinates. Pin the offset to the canvas.
+    const r = c.getBoundingClientRect();
+    Object.defineProperty(ev, 'offsetX', { get: () => x - r.left });
+    Object.defineProperty(ev, 'offsetY', { get: () => y - r.top });
+    c.dispatchEvent(ev);
   };
   PT.tap = async (x, y, hold = 60) => {
     const id = ++tid;

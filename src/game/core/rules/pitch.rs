@@ -71,15 +71,15 @@ impl PitchKind {
     /// changeup. Aim keeps steering location too — aiming high *means*
     /// throwing the heater upstairs, and aiming inside means the sweeper in.
     pub fn from_aim(aim: Vec2) -> PitchKind {
-        if aim.x.abs() > 0.35 && aim.x.abs() >= aim.y.abs() {
+        if aim.x.abs() > PITCH_CALL_AIM && aim.x.abs() >= aim.y.abs() {
             if aim.x < 0.0 {
                 PitchKind::Slider
             } else {
                 PitchKind::Sinker
             }
-        } else if aim.y > 0.35 {
+        } else if aim.y > PITCH_CALL_AIM {
             PitchKind::Fastball
-        } else if aim.y < -0.35 {
+        } else if aim.y < -PITCH_CALL_AIM {
             PitchKind::Curveball
         } else {
             PitchKind::Changeup
@@ -99,6 +99,9 @@ impl PitchKind {
     }
 }
 
+/// How far an aim must lean before it calls a pitch other than the changeup.
+pub const PITCH_CALL_AIM: f32 = 0.35;
+
 /// How far a *key* aims a pitch, as a fraction of full stick deflection.
 /// Full deflection is deliberately off the plate (the waste pitch, the
 /// brush-back), which a stick reaches only by choice. A key has no partial
@@ -111,14 +114,21 @@ impl PitchKind {
 /// `tests/e2e/running_game.rs`; 0.6 still put the slider in his ribs.
 pub const KEY_PITCH_AIM: f32 = 0.38;
 
-/// The aim a pitch is thrown with: a stick's aim as held, a key's aim pulled
-/// in to [`KEY_PITCH_AIM`] on each axis.
+/// The aim a pitch is thrown with: a stick's aim as held, a key's (or a
+/// touch stick's) aim pulled in to [`KEY_PITCH_AIM`] on each axis.
 pub fn key_pitch_aim(aim: Vec2, digital: bool) -> Vec2 {
+    // An axis counts once it is past the pitch-call threshold: a key always
+    // is (1.0, or 0.71 on a diagonal), and a thumb's drift across a touch
+    // stick is not, so a drag straight up stays a fastball.
+    let snap = |a: f32| {
+        if a.abs() > PITCH_CALL_AIM {
+            a.signum() * KEY_PITCH_AIM
+        } else {
+            0.0
+        }
+    };
     if digital {
-        Vec2::new(
-            aim.x.signum() * aim.x.abs().ceil(),
-            aim.y.signum() * aim.y.abs().ceil(),
-        ) * KEY_PITCH_AIM
+        Vec2::new(snap(aim.x), snap(aim.y))
     } else {
         aim
     }
