@@ -228,6 +228,30 @@ gamble band). The
 runner on second still takes third on a deep fly (`TAG_UP_MIN_DIST`) when the
 runner ahead has left the bag.
 
+**Where a runner reads a fly from.** "Halfway" is the runner on first. The
+runner on third does not come down the line on a ball in the air: "If it's a
+fly ball, then you need to return to third to tag up", and on any ball hit in
+the air he "should start back towards third base" (QC Baseball, *Tagging up*).
+The runner on second tags only when he is sure of the catch and the base;
+otherwise he comes "off the bag" only as far as he can get back from, and the
+runner on first "in most cases ... will not tag up" (same page). The game
+(`rules::read_depth`) reads a fly from the bag at third, a third of the way
+from second and halfway from first.
+
+**Sliding.** A slide is for a bag the runner has to stop on while a fielder
+is waiting with the ball: it gets him under the tag and keeps him from
+overrunning the base, and a pop-up slide "ensures that the runner touches the
+base and elevates him to an upright posture" to keep going on a mistake
+(Wikipedia, *Base running*). There is no reason to slide when no throw is
+coming, so a runner who takes a base uncontested goes in standing. The
+batter-runner may overrun first base without being put out as long as he
+returns directly (OBR 5.09(b)(4) exception), so he runs through the bag,
+which is faster than sliding: "run through first base" and do not slide there
+except to avoid a tag on an off-line throw (Baseball Training World). Home
+may be overrun too, but a play at the plate is a tag, so he slides. The game
+(`runner::slides_into`) slides only when a throw has gone to that bag, the
+runner stops there, and he is not the batter running out a ball to first.
+
 **Force play:** "When a runner is bumped over to the next base by the advancing
 batter or by another runner who was bumped by the advancing batter, that runner
 is considered to have been forced to advance." The batter-runner always forces
@@ -235,6 +259,34 @@ first base, and the force extends up the bases as long as they are continuously
 occupied behind the lead runner (`rules::is_forced`). With two outs a force out
 ends the inning the instant it is recorded, so no run scores on the play
 (Baseball Rules Academy).
+
+## Backing up and the pitcher's job (coaching conventions)
+
+Nobody on defense stands still on a ball in play. One fielder takes the ball,
+one covers each bag, and everybody left gets behind a bag in line with the
+throw that is likely to come there, far enough back to stop an overthrow:
+
+- The first baseman covers first on every ground ball; the right fielder
+  backs up first on grounders to the left side, the left fielder backs up
+  grounders hit to the left side and the centre fielder those hit to short
+  or second (Prescott HS, *Defensive Responsibilities*).
+- On a ball to the outfield with a runner aboard, the third baseman has
+  third, a middle infielder is the cutoff man and the other has second, the
+  far outfielder backs up the bag the throw is going to, and the pitcher
+  backs up third or home (The Ole Ballgame, *Relay and cutoff
+  responsibilities*).
+- The pitcher is a fielder once the ball is hit: he breaks toward first on
+  anything hit to his left, because he covers the bag when the first baseman
+  has to field the ball (same sources).
+
+The game gives the chase to the fielder who gets there first, a cover man to
+every bag, one trailer behind the ball, and sends whoever is left to a spot
+about 9 m behind a bag on the throw's line (`fielding::bag_backup_spot`):
+first, then second, on a grounder; second, then third, on a ball to the
+outfield. The pitcher comes about 7 m off the rubber (`fielding::pitcher_break`)
+and is back before the next batter is set. Backups are positioning only so
+far: a throwing error does sail past the bag, but the call is the rules' and
+nobody is yet scripted to run the ball down from the backup spot.
 
 ## Pitch mix by count (RotoWire usage tables; FanGraphs)
 
@@ -596,3 +648,7 @@ CLAUDE.md's architecture notes for how each maps.
 - [MLB.com — Third time through the order penalty](https://www.mlb.com/glossary/miscellaneous/third-time-through-the-order-penalty)
 - [Baseball-Reference — MLB league batting year-by-year averages](https://www.baseball-reference.com/leagues/majors/bat.shtml)
 - [MLB.com — Official Baseball Rules](https://www.mlb.com/official-information/official-rules)
+- [QC Baseball — Baserunning: tagging up](http://www.qcbaseball.com/skills/baserunning-tagging-up.aspx) (runner on third returns to tag on any fly)
+- [Wikipedia — Base running](https://en.wikipedia.org/wiki/Base_running) (slides)
+- [The Ole Ballgame — Relay and cutoff responsibilities](https://www.theoleballgame.com/relay-and-cutoff-responsibilities.html)
+- Prescott High School — Defensive Responsibilities (PDF, prescott.k12.wi.us)

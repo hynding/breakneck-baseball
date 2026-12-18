@@ -136,6 +136,22 @@ pub fn runner_break(outs: u32, forced: bool, contact: ContactClass) -> RunnerBre
     }
 }
 
+/// How far toward the next bag a [`RunnerBreak::Halfway`] runner goes while
+/// he reads the ball, as a fraction of the leg. `bases_to_home` is how many
+/// bags he still has to touch (1 = he is on third). Per docs/BASEBALL.md
+/// "Baserunning after contact": on a ball in the air the runner on third
+/// goes back to the bag to tag, the runner on second comes off only as far
+/// as he can get back from, and the runner on first goes halfway. A ground
+/// ball is read from halfway whatever the bag.
+pub fn read_depth(bases_to_home: usize, contact: ContactClass) -> f32 {
+    match (contact, bases_to_home) {
+        (ContactClass::Grounder, _) => 0.5,
+        (_, 0 | 1) => 0.0,
+        (_, 2) => 1.0 / 3.0,
+        _ => 0.5,
+    }
+}
+
 /// Whether a fair ball's first-bounce landing is past the infield — the
 /// "does it get through" read a `Halfway` runner (see [`runner_break`]) makes
 /// off a ground ball or catchable fly that hits the dirt/grass instead of a

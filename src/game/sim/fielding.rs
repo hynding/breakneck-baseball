@@ -27,6 +27,9 @@ use crate::game::{GameState, ScoreBoard};
 /// Jog speed returning to position — chase speed itself now lives at
 /// `Ruleset.pace.fielder_speed` (was `rules::FIELDER_SPEED`).
 const RETURN_SPEED: f32 = 4.0;
+/// The longest a fielder takes to get back to his spot after a play: one
+/// further away than a jog covers in this time runs.
+const RETURN_SECS: f32 = 3.0;
 /// Horizontal distance that counts as "on the ball".
 const REACH: f32 = 0.9;
 /// Ball height below which a descending ball is catchable / has bounced.
@@ -44,6 +47,12 @@ const THROW_SPEED: f32 = 16.0;
 pub(crate) const AUTO_THROW_DELAY: f32 = 0.6;
 /// How far beyond the landing spot the backup fielder stations itself.
 const BACKUP_DEPTH: f32 = 6.0;
+/// How far behind a bag its backup man sets up, on the line the throw will
+/// come in on (per docs/BASEBALL.md, "Backing up and the pitcher's job").
+const BAG_BACKUP_DEPTH: f32 = 9.0;
+/// How far the pitcher comes off the rubber on a ball in play. Short on
+/// purpose: he is back on the rubber before the next batter is set.
+const PITCHER_BREAK: f32 = 7.0;
 /// How far inside the wall an aerial intercept is allowed to plan.
 const INTERCEPT_FENCE_MARGIN: f32 = 2.0;
 /// Ground chases may go nearly to the wall pad to dig a ball out.
@@ -234,6 +243,85 @@ fn cover_spot(field: &FieldSpec, base: usize) -> Vec3 {
     crate::game::park::keep_fielder_out(&field.zones, cover_pos(field, base), GROUND_FENCE_MARGIN)
 }
 
+/// The bags worth backing up, most likely throw first: a grounder is thrown
+/// to first, a ball hit to the outfield comes back in to second or third
+/// (per docs/BASEBALL.md, "Backing up and the pitcher's job").
+fn backup_order(grounder: bool) -> [usize; 3] {
+    if grounder { [0, 1, 2] } else { [1, 2, 0] }
+}
+
+/// Where the man backing up `base` stands for a throw that starts at `from`:
+/// straight behind the bag on the throw's line, so a ball that gets past the
+/// glove comes to him.
+fn bag_backup_spot(field: &FieldSpec, base: usize, from: Vec3) -> Vec3 {
+    let bag = cover_pos(field, base);
+    let line = Vec3::new(bag.x - from.x, 0.0, bag.z - from.z).normalize_or_zero();
+    let spot = cap_inside_fence(bag + line * BAG_BACKUP_DEPTH, field, INTERCEPT_FENCE_MARGIN);
+    crate::game::park::keep_fielder_out(&field.zones, spot, GROUND_FENCE_MARGIN)
+}
+
+/// Where the pitcher goes when the ball is put in play, from his `rubber`:
+/// toward first on a grounder to the first-base side (he covers the bag if
+/// the first baseman has to field it), a few steps toward any other
+/// grounder, and off the back of the mound toward the third-base line on a
+/// ball to the outfield, where he backs up the throw to third or home (per
+/// docs/BASEBALL.md, "Backing up and the pitcher's job").
+fn pitcher_break(field: &FieldSpec, rubber: Vec3, target: Vec3, grounder: bool) -> Vec3 {
+    let first = cover_pos(field, 0);
+    let toward = if grounder && target.x * first.x > 0.0 {
+        first
+    } else if grounder {
+        target
+    } else {
+        // Halfway up the third-base line.
+        (cover_pos(field, field.base_count().saturating_sub(1))
+            + cover_pos(field, field.base_count()))
+            * 0.5
+    };
+    let step = Vec3::new(toward.x - rubber.x, 0.0, toward.z - rubber.z);
+    let len = step.length();
+    if len < 1e-3 {
+        return rubber;
+    }
+    rubber + step / len * len.min(PITCHER_BREAK)
+}
+
+/// The pitcher is a fielder the moment the ball is hit: he breaks off the
+/// mound on contact and jogs back to the rubber when the play is over.
+/// Parks whose pitcher throws from outside the field (zone parks) keep him
+/// where he is.
+#[allow(clippy::type_complexity)]
+fn pitcher_reacts(
+    mut events: MessageReader<BallInPlayEvent>,
+    play: Res<Play>,
+    field: Res<FieldSpec>,
+    ruleset: Res<Ruleset>,
+    mut rubber: Local<Option<Vec3>>,
+    mut pitchers: Query<(&Transform, &mut MoveIntent), (With<Pitcher>, Without<Fielder>)>,
+) {
+    let hit = events.read().last().map(|ev| {
+        (
+            ev.landing,
+            ev.contact_class == rules::ContactClass::Grounder,
+        )
+    });
+    if !field.zones.is_empty() {
+        return;
+    }
+    for (tf, mut intent) in &mut pitchers {
+        if let Some((landing, grounder)) = hit {
+            let home = *rubber.get_or_insert(tf.translation);
+            intent.target = Some(pitcher_break(&field, home, landing, grounder));
+            intent.speed = ruleset.pace.fielder_speed;
+        } else if play.phase != Phase::InPlay
+            && let Some(home) = rubber.take()
+        {
+            intent.target = Some(home);
+            intent.speed = ruleset.pace.fielder_speed;
+        }
+    }
+}
+
 /// On contact the whole defense reacts: the fielder who can reach the
 /// predicted landing point soonest takes the chase (first step and sprint
 /// speed included — not just whoever is nearest), each base gets covered by
@@ -247,6 +335,8 @@ fn assign_on_contact(
     mut fielders: Query<(Entity, &Transform, &mut MoveIntent), With<Fielder>>,
     grades: Query<&FielderGrades>,
     knocked: Query<&crate::game::traffic::Knocked>,
+    catchers: Query<(), With<CatcherRole>>,
+    bases: Res<rules::Bases>,
     time: Res<Time>,
     mut active: ResMut<ActivePlay>,
 ) {
@@ -308,7 +398,16 @@ fn assign_on_contact(
             .copied()
             .collect();
         active.cover.clear();
+        // With nobody on, a grounder leaves the plate with nothing to
+        // guard: the catcher goes down the line to back up first instead
+        // (per docs/BASEBALL.md, "Backing up and the pitcher's job").
+        let grounder = ev.contact_class == rules::ContactClass::Grounder;
+        let nobody_on = (0..bases.count()).all(|b| !bases.is_occupied(b));
+        let catcher_trails = grounder && nobody_on && field.zones.is_empty();
         for base in 0..=field.base_count() {
+            if catcher_trails && base == field.base_count() {
+                break;
+            }
             // A bag inside the fenced yard is covered from the fence.
             let spot = cover_spot(&field, base);
             let Some(i) = free
@@ -329,6 +428,14 @@ fn assign_on_contact(
             active.cover.push((base, coverer));
         }
 
+        if catcher_trails && let Some(i) = free.iter().position(|(e, _)| catchers.contains(*e)) {
+            let (catcher, _) = free.remove(i);
+            if let Ok((_, _, mut intent)) = fielders.get_mut(catcher) {
+                intent.target = Some(bag_backup_spot(&field, 0, target));
+                intent.speed = chase_speed(&grades, catcher, pace);
+            }
+        }
+
         // The best fielder still free trails the play from behind the
         // landing spot in case the ball gets past the chaser.
         if let Some(&(backup, _)) = free.first() {
@@ -338,6 +445,30 @@ fn assign_on_contact(
             if let Ok((_, _, mut intent)) = fielders.get_mut(backup) {
                 intent.target = Some(spot);
                 intent.speed = chase_speed(&grades, backup, pace);
+            }
+            free.remove(0);
+        }
+
+        // Whoever is left backs up a bag: nobody stands and watches.
+        for base in backup_order(grounder) {
+            if base >= field.base_count() {
+                continue;
+            }
+            let spot = bag_backup_spot(&field, base, target);
+            let Some(i) = free
+                .iter()
+                .enumerate()
+                .min_by(|a, b| {
+                    horizontal_distance(a.1.1, spot).total_cmp(&horizontal_distance(b.1.1, spot))
+                })
+                .map(|(i, _)| i)
+            else {
+                break;
+            };
+            let (man, _) = free.remove(i);
+            if let Ok((_, _, mut intent)) = fielders.get_mut(man) {
+                intent.target = Some(spot);
+                intent.speed = chase_speed(&grades, man, pace);
             }
         }
 
@@ -842,6 +973,7 @@ fn return_to_spots(
     play: Res<Play>,
     field: Res<FieldSpec>,
     mut active: ResMut<ActivePlay>,
+    ruleset: Res<Ruleset>,
     mut fielders: Query<(&Fielder, &Transform, &mut MoveIntent)>,
 ) {
     if play.phase != Phase::Result || active.state == PlayState::Idle {
@@ -853,9 +985,12 @@ fn return_to_spots(
         let Some(spot) = field.fielder_positions.get(fielder.index) else {
             continue;
         };
-        if Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length() > 0.3 {
+        let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
+        if away > 0.3 {
             intent.target = Some(*spot);
-            intent.speed = RETURN_SPEED;
+            // A jog for the man who is close, a run for the one who backed
+            // up a bag across the field: everyone is set before the pitch.
+            intent.speed = (away / RETURN_SECS).clamp(RETURN_SPEED, ruleset.pace.fielder_speed);
         } else {
             // Still (near) set — but on an instantly-resolved play (a liner
             // caught the same frame the covers went out) this fielder may
@@ -989,6 +1124,7 @@ impl Plugin for FieldingPlugin {
                 (
                     stamp_fielder_grades,
                     assign_on_contact,
+                    pitcher_reacts,
                     chase_and_gather,
                     steer_chaser,
                     hold_and_throw,
@@ -1004,3 +1140,7 @@ impl Plugin for FieldingPlugin {
             );
     }
 }
+
+#[cfg(test)]
+#[path = "fielding.test.rs"]
+mod tests;

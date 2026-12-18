@@ -557,3 +557,15 @@ fn front_yard_house_in_foul_ground_is_not_a_home_run() {
         ContactKind::Live { fair: false }
     );
 }
+
+#[test]
+fn a_runner_on_third_reads_a_fly_from_the_bag() {
+    // On third (one bag from home) a ball in the air means back to the bag.
+    assert_eq!(read_depth(1, ContactClass::CatchableFly), 0.0);
+    // On second he comes off, but not halfway; on first he goes halfway.
+    let second = read_depth(2, ContactClass::CatchableFly);
+    assert!(second > 0.0 && second < 0.5, "{second}");
+    assert_eq!(read_depth(3, ContactClass::CatchableFly), 0.5);
+    // A ground ball is read from halfway whatever the bag.
+    assert_eq!(read_depth(1, ContactClass::Grounder), 0.5);
+}

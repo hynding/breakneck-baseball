@@ -10,15 +10,25 @@ real browser, you take notes while you play, you prove each claim with a log lin
 sheet, you fix what is obviously wrong, and you play again to show the fix worked. You never
 report from reading code alone, and you never call something fixed that you did not replay.
 
-Sibling skills do narrower jobs: `playtest-review` scores fixed moments on a rubric,
-`auto-playtest` runs CPU games headless, `coach` explains a player who misbehaves. This skill is
-the whole loop, and it uses those as tools.
+## Which skill does what
+
+Four skills touch play testing. They do not overlap if you use them like this:
+
+| Skill | Its one job | Use it from here when |
+|---|---|---|
+| `playtester` (this one) | The whole QA loop: measure, play, fix, replay, report | always the entry point for "play test" |
+| `auto-playtest` | How to drive the game without hands: Director, `.ron` scripts, mode matrix | you need a situation on demand (step 3 and the fundamentals situations) |
+| `coach` | The always-on checker for a player who is not where he was told to be | a finding is "he just stood there" and you need the cause, or a fix deserves a permanent check |
+| `playtest-review` | Scores a fixed list of *looks* (frames, UI, feel) into TODO.md | the question is "what should I work on next", not "is it right" |
 
 ## The loop
 
 1. **Set up** (once per session): build, serve, open the page with `?playtest`. See Tooling.
-2. **Audit the rules by machine first.** 16 headless CPU games and `tools/playtest_audit.py` find
-   rule and labelling bugs in ten minutes that a human game shows once in an evening.
+2. **Audit by machine first, rules and fundamentals.** 16 headless CPU games and
+   `tools/playtest_audit.py` find rule and labelling bugs in ten minutes that a human game shows
+   once in an evening. 8 more with `BB_SNAPS=1` and `tools/fundamentals_audit.py` count what the
+   players do: who moved, who covered, who backed up, who slid and why, where runners stood at a
+   catch. Rules can be perfect while the fundamentals are wrong; the first play test proved it.
 3. **Round 1: play every mode.** Classic 1P (a full 3-inning game at least, pitching and batting),
    Classic 2P (both key sets), Season (start, play, standings, resume), Picket Fence Yard 1P and
    2P; then the same at phone size, portrait and landscape, with touch. Take notes as you go in
@@ -38,10 +48,12 @@ Read `reference/baseball-checklist.md` before the first pitch. In short:
 
 - **Rules.** Every item in the newcomer rule set happens correctly at least once per game, or is
   listed as "not exercised". The banner must say, in plain words, what really happened.
-- **Movement.** Fielders take a first step within about 0.2 s of contact, run to where the ball
-  is going, and the nearest man takes it. Someone covers every base a throw can go to. Runners
-  run on contact with two outs, tag up on a caught fly, and do not stand off a base for no reason.
-  A ball lying on the grass with nobody moving for more than a second is a bug.
+- **Fundamentals.** Read `reference/fundamentals-checklist.md`. Nobody on defense stands still on
+  a ball in play: one man takes it, one covers each bag, the rest back up a throw, and the
+  pitcher leaves the mound. Runners lead, read a fly from the right place for their base, tag on
+  a catch, slide only when there is a play on them, and run through first. Everyone is back and
+  facing the plate before the next pitch. Each of these is a number from the audit and then a
+  contact sheet of one named situation. The wide shot from behind home is not evidence.
 - **Camera.** The player can always see the ball or the person about to touch it. The lens never
   points at sky or stands. Whoever touches the ball next is at least a readable figure
   (about 1/20 of frame height in the wide shot, 1/4 or more in a close one).
@@ -76,6 +88,9 @@ Read `reference/baseball-checklist.md` before the first pitch. In short:
   (four of these in parallel cover 16 games), then `python3 tools/playtest_audit.py /tmp/rs/g_*.jsonl`.
   It checks every banner against the scoreboard before and after: counts, outs, forced runners,
   "runners + batter = runners + runs + outs", who bats when, when the game ends.
+- **Fundamentals audit**: `BB_SNAPS=1 BB_GAMES=2 BB_START=<n> BB_OUT=/tmp/fs/g_<i>.jsonl cargo test
+  --test realism_sim -- --ignored`, four in parallel, then `python3 tools/fundamentals_audit.py
+  /tmp/fs/g_*.jsonl`. The reference file has the table to compare with.
 - **Phone size**: resize the window to 390x844 and 844x390, reload, and use `PT.tap`/`PT.swipe`
   (the page's own Play button needs a real click). A one-finger drag aims; a second finger is the
   action. Check one tap against a menu row before trusting the rest. Say in the report that this
@@ -88,6 +103,8 @@ Read `reference/baseball-checklist.md` before the first pitch. In short:
 - A finding is a sentence a player would say ("my slider hits the batter every time"), then the
   evidence (3 of 3 `kind=Slider` pitches followed by `call HIT BY PITCH`), then the cause if known.
 - Count things. "Sometimes" is not a finding; "33 of 75" is.
+- "It followed the rules" and "it looked like baseball" are two claims with two kinds of
+  evidence. Do not let a clean rule audit stand in for the second.
 - Before blaming the game, rule out the harness. A board that showed the wrong team had been
   driven there by the test's own key presses. A game that "froze" had been paused by the page
   losing focus.
@@ -102,5 +119,7 @@ Read `reference/baseball-checklist.md` before the first pitch. In short:
 - `reference/baseball-checklist.md`: the rule checklist (from "Sports 101 // Guide to Baseball")
   and the camera and movement checklist (from an MLB top-plays reel), each item phrased as
   something to tick off in a game.
+- `reference/fundamentals-checklist.md`: how to measure player fundamentals, the before and
+  after numbers, eleven situations to watch with the evidence each needs, and the known gaps.
 - `reference/2026-12-18-playtest.md`: the first play test in this style: every finding, what was
   fixed, what round 2 showed, and what was left.

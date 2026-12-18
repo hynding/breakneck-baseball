@@ -25,7 +25,7 @@ mod poses;
 pub use poses::bat_idle_rotation;
 
 use driver::{
-    drive_graph_rigs, idle_graph_rigs, locomote, meter_stance_sink, sample_clips,
+    drive_graph_rigs, idle_graph_rigs, locomote, meter_stance_sink, ride_the_mound, sample_clips,
     settle_graph_removed, settle_removed,
 };
 
@@ -292,6 +292,33 @@ pub struct MoveIntent {
 #[derive(Component)]
 pub struct RigBaseY(pub f32);
 
+/// The way a rig faces when it has nowhere to go: `locomote` turns it back
+/// to this on arrival. Fielders and the pitcher carry it (they face the
+/// plate); runners keep the heading they arrived on.
+#[derive(Component)]
+pub struct RestFacing(pub Quat);
+
+/// A rig that stands on the pitcher's mound and may run off it: its resting
+/// height follows the slope (`driver::ride_the_mound`).
+#[derive(Component)]
+pub struct MoundFooting {
+    /// The top of the mound (the rig's spot on the rubber).
+    pub centre: Vec3,
+    /// Where the slope meets the infield, metres from `centre`.
+    pub radius: f32,
+    /// How far the top stands above the infield.
+    pub rise: f32,
+}
+
+impl MoundFooting {
+    /// The resting height of a rig standing at `at`.
+    pub fn height_at(&self, at: Vec3) -> f32 {
+        let d = Vec2::new(at.x - self.centre.x, at.z - self.centre.z).length();
+        let t = (d / self.radius).min(1.0);
+        self.centre.y - self.rise * t * t
+    }
+}
+
 // ── Plugin ────────────────────────────────────────────────────────────────────
 
 pub struct AnimationPlugin;
@@ -310,6 +337,7 @@ impl Plugin for AnimationPlugin {
                 // `.chain()` still orders every system here regardless of
                 // which run condition gates it.
                 locomote.run_if(in_state(GameState::Playing)),
+                ride_the_mound.run_if(in_state(GameState::Playing)),
                 drive_graph_rigs.run_if(crate::game::dressing_active),
                 settle_graph_removed.run_if(crate::game::dressing_active),
                 idle_graph_rigs.run_if(crate::game::dressing_active),

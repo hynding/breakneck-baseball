@@ -5,6 +5,9 @@ description: Use when "players aren't running/fielding right", "the fielder just
 
 # The Coach
 
+> Fundamentals the Coach does not check yet (backups, cutoffs, slides, leads, tag-ups) are
+> measured by `tools/fundamentals_audit.py`; see the `playtester` skill's fundamentals checklist.
+
 An always-available observer that derives what every player *should* be doing
 from the rules layer and flags when the sim/presentation layer drifts. Two
 halves behind one facade (`game::coach`):
