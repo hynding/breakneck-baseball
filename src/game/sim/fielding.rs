@@ -226,14 +226,21 @@ fn assign_on_contact(
     ruleset: Res<Ruleset>,
     mut fielders: Query<(Entity, &Transform, &mut MoveIntent), With<Fielder>>,
     grades: Query<&FielderGrades>,
+    knocked: Query<&crate::game::traffic::Knocked>,
+    time: Res<Time>,
     mut active: ResMut<ActivePlay>,
 ) {
     let pace = &ruleset.pace;
-    // Time for `fielder` at `from` to reach `to` at his own range.
+    let now = time.elapsed_secs();
+    // Time for `fielder` at `from` to reach `to` at his own range — plus,
+    // for one a car knocked down, the time until he is back up.
     let reach = |fielder: Entity, from: Vec3, to: Vec3| {
         let mut own = pace.clone();
         own.fielder_speed = chase_speed(&grades, fielder, pace);
-        rules::catch_time(from, to, &own)
+        let down = knocked
+            .get(fielder)
+            .map_or(0.0, |k| (k.until - now).max(0.0));
+        rules::catch_time(from, to, &own) + down
     };
     for ev in events.read() {
         // Everyone, ranked by how soon they could reach the landing point.
@@ -256,7 +263,11 @@ fn assign_on_contact(
         if let Some(i) = cutoff {
             // `ranked` was reordered above; find the cut-off fielder by
             // entity, not by his pre-sort index.
-            let entity = fielders.iter().nth(i).map(|(e, _, _)| e);
+            let entity = fielders
+                .iter()
+                .nth(i)
+                .map(|(e, _, _)| e)
+                .filter(|e| !knocked.contains(*e));
             if let Some(pos) = ranked.iter().position(|(e, _)| Some(*e) == entity) {
                 let chaser = ranked.remove(pos);
                 ranked.insert(0, chaser);
@@ -528,7 +539,27 @@ fn hold_and_throw(
     };
     let going = play.runners_going();
     let landed = active.landed_at.unwrap_or(0.0);
-    let (base, throw_time) = if tag_throw {
+    // Yard rules: the throw goes at a runner off his post, or in to the
+    // post the batter stops at — the same pure play flow will call.
+    let peg = (ruleset.counts.peg_outs
+        && !tag_throw
+        && now - held_at >= ruleset.pace.auto_throw_delay_secs)
+        .then(|| {
+            rules::resolve_peg(
+                ball_tf.translation,
+                race_time,
+                &bases,
+                going,
+                &field,
+                &ruleset,
+            )
+        });
+    if ruleset.counts.peg_outs && !tag_throw && peg.is_none() {
+        return;
+    }
+    let (base, throw_time) = if let Some(peg) = peg {
+        (peg.base, race_time)
+    } else if tag_throw {
         if now - held_at < ruleset.pace.throw_transfer_secs {
             return;
         }
@@ -575,11 +606,13 @@ fn hold_and_throw(
     // first baseman's glove, and rolls out toward the fence.
     let sails = outcome == Some(rules::Outcome::ThrowingError);
 
-    let target_pos = cover_pos(&field, base);
+    // A peg flies at the runner, chest high; nobody covers in the yard, so
+    // whoever stands nearest the aim takes it in.
+    let target_pos = peg.map_or_else(|| cover_pos(&field, base), |p| p.aim);
     let receiver = active
         .cover
         .iter()
-        .find(|(b, _)| *b == base)
+        .find(|(b, _)| *b == base && peg.is_none())
         .map(|&(_, entity)| entity)
         .or_else(|| {
             fielders
@@ -596,6 +629,8 @@ fn hold_and_throw(
     let aim = if sails {
         let on = Vec3::new(target_pos.x - from.x, 0.0, target_pos.z - from.z).normalize_or_zero();
         target_pos + on * SAIL_PAST_M + Vec3::Y * SAIL_HIGH_M
+    } else if peg.is_some_and(|p| p.peg) {
+        target_pos + Vec3::Y * 1.1
     } else {
         target_pos + Vec3::Y * 0.6
     };
@@ -899,6 +934,12 @@ fn reset_active(mut active: ResMut<ActivePlay>) {
 
 pub struct FieldingPlugin;
 
+/// The fielding chain, so systems that react to where the defense ends up
+/// this frame (`traffic`) can order after it inside
+/// [`GameplayOrder::Fielding`](crate::game::GameplayOrder::Fielding).
+#[derive(bevy::ecs::schedule::SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FieldingChain;
+
 impl Plugin for FieldingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ActivePlay>()
@@ -917,6 +958,7 @@ impl Plugin for FieldingPlugin {
                     carry_possessed_ball,
                 )
                     .chain()
+                    .in_set(FieldingChain)
                     .in_set(crate::game::GameplayOrder::Fielding)
                     .run_if(in_state(GameState::Playing)),
             );

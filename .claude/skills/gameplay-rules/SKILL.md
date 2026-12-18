@@ -23,6 +23,15 @@ before changing behavior — most "bugs" here are deliberate design.
   via `score_post`); the order bats `FieldSpec::team_size` (`BattingOrder::sized`); fielder targets
   stay out of zones that bar them (`park::keep_fielder_out`). Home plate at origin, +Z toward field, first base at
   world −X (aim.x is negated in pitch/hit mappings).
+- **Parks are files.** A non-Standard park is a RON file in `src/game/core/parks/` (embedded,
+  listed in `park::PARK_FILES`, parsed by `park::parse_park`): its `FieldSpec` (props — houses,
+  picket fences, posts, trees — whose `zone` becomes a `park::Zone`, plus an optional `Road`) and
+  `RuleOverrides` on top of Standard. The Picket Fence Yard is `front_yard.ron`. In peg-out parks
+  (`CountRules::peg_outs`) a thrown ball is called by `rules::resolve_peg`: the holder pegs the lead
+  forced runner, else the batter, if the throw beats him to his next post and is within
+  `peg_range_m`; fielding aims the throw at `PegPlay::aim`. A road sends seeded cars
+  (`sim::traffic`): a fielder in a car's lane is `Knocked` (out of the chase ranking until he is up)
+  and `present::ragdoll` throws a jointed stand-in while his rig is hidden.
 
 ## The at-bat loop
 

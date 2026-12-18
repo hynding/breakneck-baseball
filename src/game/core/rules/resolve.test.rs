@@ -823,3 +823,100 @@ fn a_longer_first_leg_turns_a_close_play_at_first_into_an_out() {
         "a 30% longer leg to first is an out at the same gather"
     );
 }
+
+// ── Peg-outs (yard rules) ─────────────────────────────────────────────────
+
+#[test]
+fn a_quick_gather_pegs_the_batter_off_his_post() {
+    let (field, rules) = yard();
+    let play = resolve_peg(
+        Vec3::new(-6.0, 0.0, 5.0),
+        0.4,
+        &Bases::new(3),
+        false,
+        &field,
+        &rules,
+    );
+    assert_eq!(play.outcome, Outcome::Out(OutKind::Pegged));
+    assert!(play.peg);
+    // The ball meets him on the leg from the plate to the first post.
+    let first = field.bag(0);
+    let along = play.aim.length() + play.aim.distance(first);
+    assert!((along - first.length()).abs() < 0.05, "{:?}", play.aim);
+}
+
+#[test]
+fn a_slow_gather_lets_the_batter_reach_his_post() {
+    let (field, rules) = yard();
+    let play = resolve_peg(
+        Vec3::new(-6.0, 0.0, 5.0),
+        4.0,
+        &Bases::new(3),
+        false,
+        &field,
+        &rules,
+    );
+    assert!(
+        matches!(play.outcome, Outcome::Hit(n) if n >= 1),
+        "{play:?}"
+    );
+    assert!(!play.peg);
+}
+
+#[test]
+fn a_peg_out_of_range_is_no_peg() {
+    let (field, mut rules) = yard();
+    // The quick gather that pegs the batter from 6 m, with an arm that
+    // can't reach him: he makes his post.
+    let pos = Vec3::new(-6.0, 0.0, 5.0);
+    rules.counts.peg_range_m = 3.0;
+    let play = resolve_peg(pos, 0.4, &Bases::new(3), false, &field, &rules);
+    assert!(!play.peg, "{play:?}");
+    assert!(matches!(play.outcome, Outcome::Hit(_)));
+}
+
+#[test]
+fn the_lead_forced_runner_is_pegged_first() {
+    let (field, rules) = yard();
+    // Runner on first: he must leave his post for second; the throw from
+    // near the right fence gets him, and the batter is safe at first.
+    let bases = with(&[0]);
+    let play = resolve_peg(
+        Vec3::new(-11.0, 0.0, 6.0),
+        0.3,
+        &bases,
+        false,
+        &field,
+        &rules,
+    );
+    assert_eq!(
+        play.outcome,
+        Outcome::FieldersChoice { out_base: 1 },
+        "{play:?}"
+    );
+    assert!(play.peg);
+}
+
+#[test]
+fn peg_mode_routes_the_thrown_call_through_the_peg() {
+    let (field, rules) = yard();
+    let pos = Vec3::new(-6.0, 0.0, 5.0);
+    let bases = Bases::new(3);
+    let peg = resolve_peg(pos, 0.4, &bases, false, &field, &rules).outcome;
+    // Whatever bag the thrower named, the yard calls the peg.
+    for target in 0..=field.base_count() {
+        let thrown = resolve_thrown(
+            pos,
+            0.4,
+            0.0,
+            target,
+            &bases,
+            false,
+            0,
+            RunnerCall::Neutral,
+            &field,
+            &rules,
+        );
+        assert_eq!(thrown, peg);
+    }
+}

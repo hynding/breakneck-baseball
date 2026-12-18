@@ -26,9 +26,11 @@ pub use self::meta::{appearance, autoplay, gear, input, menu, season_mode, setti
 pub use self::meta::{creator, debug, portraits};
 pub use self::present::{
     animation, audio, camera, field, frame_cost, fx, intro, jersey, juice, look, player, quality,
-    replay, ui,
+    ragdoll, replay, ui,
 };
-pub use self::sim::{ai, ball, batting, director, fielding, flow, physics_clock, runner, scenario};
+pub use self::sim::{
+    ai, ball, batting, director, fielding, flow, physics_clock, runner, scenario, traffic,
+};
 
 use bevy::prelude::*;
 
@@ -339,7 +341,11 @@ impl Plugin for GamePlugin {
                 physics_clock::PhysicsClockPlugin,
                 replay::ReplayPlugin,
             ))
-            .add_plugins(intro::IntroPlugin);
+            .add_plugins((
+                intro::IntroPlugin,
+                traffic::TrafficPlugin,
+                ragdoll::RagdollPlugin,
+            ));
         #[cfg(feature = "debug")]
         app.add_plugins((
             debug::DebugPlugin,
