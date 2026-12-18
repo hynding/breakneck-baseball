@@ -399,8 +399,12 @@ pub use drive::AutoplayPlugin;
 mod beacon {
     use bevy::prelude::*;
 
-    use crate::game::GameState;
-    use crate::game::flow::{Phase, Play};
+    use bevy_rapier3d::prelude::Velocity;
+
+    use crate::game::ball::Baseball;
+    use crate::game::flow::{Phase, Play, PlayBanner, swing_dt_at_contact_ms};
+    use crate::game::rules::Bases;
+    use crate::game::{GameState, ScoreBoard};
 
     #[cfg(target_arch = "wasm32")]
     fn log(msg: &str) {
@@ -476,6 +480,68 @@ mod beacon {
         }
     }
 
+    /// Per pitch, at release: how long until a swing pressed then would be
+    /// dead on time, and which pitch it is. It lets a play-test driver bat
+    /// through the real keyboard or touch path with human-like timing
+    /// (tools/playtest_kit.js) instead of swinging blind.
+    fn pitch_beacon(
+        play: Res<Play>,
+        ball_q: Query<(&Transform, &Velocity), With<Baseball>>,
+        mut was_live: Local<bool>,
+    ) {
+        let live = play.phase == Phase::Pitch;
+        if live
+            && !*was_live
+            && let Ok((tf, vel)) = ball_q.single()
+        {
+            let dt = swing_dt_at_contact_ms(tf.translation.z, vel.linvel.z);
+            let kind = play
+                .pitch_kind()
+                .map_or_else(|| "?".to_string(), |k| format!("{k:?}"));
+            log(&format!("bb-pitch press_in_ms={:.0} kind={kind}", -dt));
+        }
+        *was_live = live;
+    }
+
+    /// Every umpire call and banner, as the player reads it: the event log
+    /// a play test checks the rules against.
+    fn call_beacon(mut banners: MessageReader<PlayBanner>) {
+        for banner in banners.read() {
+            log(&format!("bb-call {}", banner.text));
+        }
+    }
+
+    /// The scoreboard and bases whenever either changes, e.g.
+    /// `bb-score T1 away=0 home=0 b=1 s=2 o=1 on=1-3`.
+    fn score_beacon(score: Res<ScoreBoard>, bases: Res<Bases>, mut last: Local<String>) {
+        if !score.is_changed() && !bases.is_changed() {
+            return;
+        }
+        let on: String = (0..bases.count())
+            .map(|b| {
+                if bases.is_occupied(b) {
+                    char::from_digit(b as u32 + 1, 10).unwrap_or('?')
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let line = format!(
+            "bb-score {}{} away={} home={} b={} s={} o={} on={on}",
+            if score.top_of_inning { 'T' } else { 'B' },
+            score.inning,
+            score.away_runs,
+            score.home_runs,
+            score.balls,
+            score.strikes,
+            score.outs,
+        );
+        if line != *last {
+            log(&line);
+            *last = line;
+        }
+    }
+
     pub struct WebBeaconPlugin;
 
     impl Plugin for WebBeaconPlugin {
@@ -487,7 +553,15 @@ mod beacon {
                 .add_systems(crate::game::game_start(), reset_first_pitch)
                 .add_systems(
                     Update,
-                    (first_pitch, walk_up_beacon, contact_beacon, intro_beacon)
+                    (
+                        first_pitch,
+                        walk_up_beacon,
+                        contact_beacon,
+                        intro_beacon,
+                        pitch_beacon,
+                        call_beacon,
+                        score_beacon,
+                    )
                         .run_if(in_state(GameState::Playing)),
                 );
         }
