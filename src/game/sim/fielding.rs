@@ -239,6 +239,7 @@ fn cover_spot(field: &FieldSpec, base: usize) -> Vec3 {
 /// speed included — not just whoever is nearest), each base gets covered by
 /// the nearest free fielder, and the best remaining fielder backs up the
 /// landing spot from deeper.
+#[allow(clippy::too_many_arguments)]
 fn assign_on_contact(
     mut events: MessageReader<BallInPlayEvent>,
     field: Res<FieldSpec>,
