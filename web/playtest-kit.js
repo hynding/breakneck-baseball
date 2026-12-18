@@ -251,5 +251,144 @@
     fps: PT.fps,
     plays: PT.plays.slice(from).map((p) => `${p.i}:${p.kind} ${p.lines.map((l) => l.replace(/^\d+ . (bb-)?/, '')).join(' | ')}`),
   });
+
+  // --- staying awake in a hidden pane -------------------------------------
+  // A pane that is not on screen throttles requestAnimationFrame to a few
+  // frames a second and may freeze the page between tool calls. PT.awake()
+  // swaps rAF for a 16 ms timer and holds a Web Lock plus a near-silent
+  // audio node so the page keeps running. Frame-pacing numbers taken while
+  // it is on mean nothing; turn it on only to play, never to measure.
+  PT.awake = () => {
+    if (PT.isAwake) return 'already';
+    PT.isAwake = true;
+    let id = 0;
+    const timers = new Map();
+    window.requestAnimationFrame = (cb) => {
+      const i = ++id;
+      timers.set(i, setTimeout(() => { timers.delete(i); cb(performance.now()); }, 16));
+      return i;
+    };
+    window.cancelAnimationFrame = (i) => { clearTimeout(timers.get(i)); timers.delete(i); };
+    try { navigator.locks.request('pt-keepalive', () => new Promise(() => {})); } catch (e) { /* older browsers */ }
+    try {
+      const ac = new AudioContext(), osc = ac.createOscillator(), gain = ac.createGain();
+      gain.gain.value = 0.0001;
+      osc.connect(gain).connect(ac.destination);
+      osc.start();
+    } catch (e) { /* no audio, no matter */ }
+    return 'awake';
+  };
+  if (new URLSearchParams(location.search).get('playtest') === 'awake') PT.awake();
+
+  // --- a whole game, one side ---------------------------------------------
+  // The scoreboard as the last bb-score line gave it.
+  PT.score = () => {
+    for (let i = PT.log.length - 1; i >= 0; i--) {
+      const m = /bb-score ([TB])(\d+) away=(\d+) home=(\d+) b=(\d) s=(\d) o=(\d) on=(\S+)/.exec(PT.log[i].msg);
+      if (m) return { half: m[1], inning: +m[2], away: +m[3], home: +m[4], b: +m[5], s: +m[6], o: +m[7], on: m[8] };
+    }
+    return { half: 'T', inning: 1, away: 0, home: 0, b: 0, s: 0, o: 0, on: '---' };
+  };
+  PT.over = () => PT.log.some((l) => /bb-state game-over/.test(l.msg));
+  // Plays the side that bats in half `me` ('B' = home, the 1P side; 'T' =
+  // away, player two) until the game ends: pitches `aims` in turn on
+  // defense and swings by `plan` on offense. `act` is that side's action
+  // key. `opts.field(L)` may steer or throw after contact. Records each
+  // pitch in PT.plays like the loops above.
+  PT.playGame = (opts = {}) => {
+    if (PT.busy) return 'busy';
+    PT.busy = true;
+    const aims = opts.aims || ['', 'KeyW', '', 'KeyS', '', 'KeyA', '', 'KeyD'];
+    const plan = opts.plan || ((i) => ({ off: ((i % 5) - 2) * 25 }));
+    const me = opts.me || 'B', act = opts.act || 'Space';
+    (async () => {
+      let n = 0;
+      while (!PT.stopFlag && !PT.over()) {
+        try {
+          if (PT.score().half !== me) {
+            const L = PT.log.length, t0 = now(), aim = aims[n % aims.length];
+            await PT.seq(aim ? `${aim}+${act}` : act);
+            const p = await PT.next(/bb-pitch/, 5000);
+            if (p) {
+              await PT.sleep(2200);
+              if (PT.log.slice(L).some((l) => /bb-contact/.test(l.msg))) {
+                if (opts.field) await opts.field(L);
+                await settled(L);
+              }
+              record('pitch', t0, L, { aim });
+              n++;
+            }
+            await PT.sleep(700);
+          } else {
+            const p = await PT.next(/bb-pitch|bb-state/, 8000);
+            if (!p) continue;
+            if (/bb-state/.test(p.msg)) break;
+            const L = PT.log.indexOf(p);
+            const pressIn = Number(/press_in_ms=(-?\d+)/.exec(p.msg)?.[1] ?? 300);
+            const swing = plan(n, p.msg);
+            if (swing) {
+              await PT.sleep(Math.max(0, pressIn + (swing.off || 0) - (swing.aim ? 60 : 0)));
+              if (swing.aim) { PT.down(swing.aim); await PT.sleep(60); }
+              await PT.key(act, 50);
+              if (swing.aim) PT.up(swing.aim);
+            }
+            await PT.sleep(1500);
+            if (PT.log.slice(L).some((l) => /bb-contact/.test(l.msg))) await settled(L);
+            record('swing', p.t - 1200, L, { swing });
+            n++;
+          }
+        } catch (e) {
+          PT.log.push({ t: now(), level: 'onerror', msg: `playGame: ${e && e.stack || e}` });
+          await PT.sleep(500);
+        }
+      }
+      PT.busy = false;
+    })();
+    return 'started';
+  };
+
+  // --- rules audit over the event log -------------------------------------
+  // Walks the bb-score lines and flags any step baseball does not allow:
+  // counts that jump, outs that vanish, runners who appear from nowhere,
+  // an inning that ends short of three outs. Returns the oddities.
+  PT.audit = () => {
+    const odd = [];
+    const runners = (on) => on.replace(/-/g, '').length;
+    let prev = null, calls = [];
+    for (const l of PT.log) {
+      const c = /bb-call (.*)/.exec(l.msg);
+      if (c) { calls.push(c[1]); continue; }
+      const m = /bb-score ([TB])(\d+) away=(\d+) home=(\d+) b=(\d) s=(\d) o=(\d) on=(\S+)/.exec(l.msg);
+      if (/bb-state playing/.test(l.msg)) { prev = null; calls = []; continue; }
+      if (!m) continue;
+      const cur = { t: l.t, half: m[1], inn: +m[2], away: +m[3], home: +m[4], b: +m[5], s: +m[6], o: +m[7], on: m[8] };
+      if (prev) {
+        const flag = (why) => odd.push(`${l.t} ${why}: ${JSON.stringify(prev)} -> ${JSON.stringify(cur)} calls=${calls.join('/')}`);
+        const sameHalf = prev.half === cur.half && prev.inn === cur.inn;
+        if (cur.b > 3 || cur.s > 2 || cur.o > 2) flag('count out of range');
+        if (cur.away < prev.away || cur.home < prev.home) flag('runs went down');
+        if (sameHalf) {
+          const batting = cur.half === 'T' ? 'away' : 'home', other = batting === 'away' ? 'home' : 'away';
+          if (cur[other] !== prev[other]) flag('fielding team scored');
+          if (cur.o < prev.o) flag('outs went down');
+          if (cur.b - prev.b > 1 || cur.s - prev.s > 1) flag('count jumped');
+          const dOut = cur.o - prev.o, dRun = cur[batting] - prev[batting];
+          const gone = runners(prev.on) - runners(cur.on);
+          // Everyone who left the bases scored or was put out, give or take the batter.
+          const batter = gone + (0) - dOut - dRun;
+          if (batter !== 0 && batter !== -1) flag('runners unaccounted for');
+          if (dOut > 3) flag('more than three outs');
+        } else {
+          const next = prev.half === 'T' ? (cur.half === 'B' && cur.inn === prev.inn) : (cur.half === 'T' && cur.inn === prev.inn + 1);
+          if (!next) flag('inning order');
+          if (cur.o !== 0 || cur.b !== 0 || cur.s !== 0 || runners(cur.on) !== 0) flag('half did not start clean');
+        }
+      }
+      prev = cur;
+      calls = [];
+    }
+    return odd;
+  };
+
   PT.status = () => ({ t: now(), fps: PT.fps, frames: PT.frames.length, log: PT.log.length, busy: !!PT.busy, recErr: PT.recErr, w: innerWidth, h: innerHeight, dpr: devicePixelRatio });
 })();

@@ -402,7 +402,7 @@ mod beacon {
     use bevy_rapier3d::prelude::Velocity;
 
     use crate::game::ball::Baseball;
-    use crate::game::flow::{Phase, Play, PlayBanner, swing_dt_at_contact_ms};
+    use crate::game::flow::{LiveBallEvent, Phase, Play, PlayBanner, swing_dt_at_contact_ms};
     use crate::game::rules::Bases;
     use crate::game::{GameState, ScoreBoard};
 
@@ -511,6 +511,35 @@ mod beacon {
         }
     }
 
+    /// What happened on the grass, as fielding reports it: the catch, the
+    /// first bounce, each throw (and the base it went to) and the ball
+    /// coming to rest in a glove. With the contact line these time every
+    /// step of a play, so a fielder who stood on the ball shows as a gap.
+    fn live_ball_beacon(mut events: MessageReader<LiveBallEvent>) {
+        for event in events.read() {
+            match *event {
+                LiveBallEvent::Caught { pos, .. } => {
+                    log(&format!("bb-live caught x={:.0} z={:.0}", pos.x, pos.z));
+                }
+                LiveBallEvent::Landed { pos } => {
+                    log(&format!("bb-live landed x={:.0} z={:.0}", pos.x, pos.z));
+                }
+                LiveBallEvent::Thrown {
+                    pos,
+                    base,
+                    race_time,
+                    ..
+                } => log(&format!(
+                    "bb-live thrown x={:.0} z={:.0} base={} race={race_time:.2}",
+                    pos.x,
+                    pos.z,
+                    base + 1
+                )),
+                LiveBallEvent::Settled => log("bb-live settled"),
+            }
+        }
+    }
+
     /// The scoreboard and bases whenever either changes, e.g.
     /// `bb-score T1 away=0 home=0 b=1 s=2 o=1 on=1-3`.
     fn score_beacon(score: Res<ScoreBoard>, bases: Res<Bases>, mut last: Local<String>) {
@@ -561,6 +590,7 @@ mod beacon {
                         pitch_beacon,
                         call_beacon,
                         score_beacon,
+                        live_ball_beacon,
                     )
                         .run_if(in_state(GameState::Playing)),
                 );
