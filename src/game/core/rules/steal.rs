@@ -46,11 +46,22 @@ pub const RUNNER_SPRINT_SPEED: f32 = 8.2;
 /// normal lead this lands an average runner at second ~3.38 s after first
 /// movement — a step behind a fastball (1.36 s + 2.0 s pop = 3.36 s) and
 /// ahead of every off-speed pitch.
-pub const RUNNER_OVERHEAD_SECS: f32 = 0.30;
-/// The normal lead off first (regulation metres): what every runner takes.
-pub const LEAD_NORMAL_M: f32 = 2.2;
+pub const RUNNER_OVERHEAD_SECS: f32 = 0.434;
+/// The normal (primary) lead off first, regulation metres: what every
+/// runner takes. MLB primary leads average about 10.5 to 11.5 ft (per
+/// docs/BASEBALL.md, "Leads").
+pub const LEAD_NORMAL_M: f32 = 3.3;
 /// The furthest a runner stretches his lead while the offense holds Down.
-pub const LEAD_MAX_M: f32 = 4.5;
+pub const LEAD_MAX_M: f32 = 5.6;
+/// The extra shuffle every runner takes as the pitch is on its way (his
+/// secondary lead), given back if the batter takes it.
+pub const SECONDARY_LEAD_M: f32 = 2.0;
+/// The lead off third: short, because nothing is gained by a long one and
+/// a pickoff there costs a run.
+pub const THIRD_BASE_LEAD_M: f32 = 2.5;
+/// How much of [`SECOND_BASE_LEAD_BONUS_M`] the runner on second shows
+/// before the pitch (the rest is the walking lead he takes with it).
+const SECOND_BASE_SHOWN_BONUS_M: f32 = 1.5;
 /// How fast a stretched lead grows — and shrinks back — while the pitcher
 /// holds the ball (the runner's shuffle).
 pub const LEAD_SHUFFLE_SPEED: f32 = 2.6;
@@ -75,7 +86,7 @@ pub const PICKOFF_THROW_SECS: f32 = 0.8;
 /// Reaction before the runner dives back.
 pub const PICKOFF_REACTION_SECS: f32 = 0.2;
 /// The runner's dive back to the bag.
-pub const DIVE_BACK_SPEED: f32 = 6.0;
+pub const DIVE_BACK_SPEED: f32 = 7.83;
 
 /// Everything the steal race needs to know about one sent runner.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -224,6 +235,41 @@ pub fn shuffle_lead(lead_m: f32, extending: bool, dt: f32) -> f32 {
     } else {
         (lead_m - step).max(LEAD_NORMAL_M)
     }
+}
+
+/// How far off his bag a runner stands before contact (regulation metres):
+/// the rig's spot, never the race's input. `to_home` is how many bags he
+/// has left to touch (1 = on third), `duel_lead_m` the lead the pre-pitch
+/// duel has built for the steal `candidate` (everyone else takes the normal
+/// lead), and `pitch_in_flight` adds the secondary lead. Per
+/// docs/BASEBALL.md, "Leads".
+pub fn shown_lead_m(
+    to_home: usize,
+    first_bag: bool,
+    candidate: bool,
+    duel_lead_m: f32,
+    pitch_in_flight: bool,
+) -> f32 {
+    let primary = if to_home <= 1 {
+        THIRD_BASE_LEAD_M
+    } else {
+        let lead = if candidate {
+            duel_lead_m
+        } else {
+            LEAD_NORMAL_M
+        };
+        lead + if first_bag {
+            0.0
+        } else {
+            SECOND_BASE_SHOWN_BONUS_M
+        }
+    };
+    primary
+        + if pitch_in_flight {
+            SECONDARY_LEAD_M
+        } else {
+            0.0
+        }
 }
 
 /// Seconds the runner needs to get back to the bag from `lead_m` on a

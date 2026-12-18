@@ -260,6 +260,24 @@ occupied behind the lead runner (`rules::is_forced`). With two outs a force out
 ends the inning the instant it is recorded, so no run scores on the play
 (Baseball Rules Academy).
 
+## Leads (Wharton lead-distance study, 2024 MLB tracking data)
+
+A runner on first takes a **primary lead** of about 10.5 to 11.5 ft (3.2 to
+3.5 m) while the pitcher holds the ball, and a **secondary lead**, a couple of
+shuffles more, as the pitch is delivered; he gives it back if the batter
+takes. A runner on second is not held and leads further. A runner on third
+leads short and in foul ground. Every runner leads, not only the one who
+might steal.
+
+The game's normal lead is 3.3 m (`rules::LEAD_NORMAL_M`), stretched to at most
+5.6 m in the pre-pitch duel, with the pickoff line at 4.7 m
+(`rules::safe_lead_m`). The secondary lead is 2.0 m, the runner on second
+shows 1.5 m more than the one on first, and the lead off third is 2.5 m
+(`rules::shown_lead_m`). Until 2026-12-18 the normal lead was 2.2 m; the
+whole scale moved out 1.1 m together and the runner's start-up time
+(`RUNNER_OVERHEAD_SECS`) took up the difference, so the steal race from a
+normal lead is still 3.38 s.
+
 ## Backing up and the pitcher's job (coaching conventions)
 
 Nobody on defense stands still on a ball in play. One fielder takes the ball,
@@ -358,7 +376,7 @@ movement:
 | Pitcher, first move → catcher's glove ("time to plate") | 1.3 s good, 1.5 s+ slow | 0.92 s move + flight at the pitch's own speed: fastball 1.36 s, changeup 1.49 s |
 | Catcher's pop time to second (glove to the fielder's glove) | ~2.0 s average, 1.85 s elite | 0.7 s exchange + 38.8 m at 29.8 m/s = 2.00 s |
 | Pop time to third | ~1.6–1.7 s | same arm over 27.4 m = 1.62 s |
-| Runner, first move → second base | ~3.3–3.5 s average, ~3.1 s elite | 0.30 s overhead + (27.4 m − lead) at 8.2 m/s; 3.38 s from a normal lead |
+| Runner, first move → second base | ~3.3–3.5 s average, ~3.1 s elite | 0.43 s overhead + (27.4 m − lead) at 8.2 m/s; 3.38 s from a normal 3.3 m lead |
 | Sprint speed | ~27 ft/s (8.2 m/s) MLB average | `RUNNER_SPRINT_SPEED` |
 
 The coaches' "3.3 rule": a battery whose time to plate plus pop time is
@@ -377,7 +395,7 @@ further is caught (`rules::attempt_pickoff` races `PICKOFF_THROW_SECS` against
 twenty team-games (~0.05 per team per 9), and fewer since the 2023
 disengagement limit — because runners lead out to the line they can get back
 from and no further; pitchers throw over far more often than they get anyone.
-The CPU runner models that by stretching to `rules::safe_lead_m` (3.6 m) and
+The CPU runner models that by stretching to `rules::safe_lead_m` (4.7 m) and
 only occasionally misjudging it.
 
 ## Player ratings (FanGraphs, Statcast sprint speed)
@@ -652,3 +670,5 @@ CLAUDE.md's architecture notes for how each maps.
 - [Wikipedia — Base running](https://en.wikipedia.org/wiki/Base_running) (slides)
 - [The Ole Ballgame — Relay and cutoff responsibilities](https://www.theoleballgame.com/relay-and-cutoff-responsibilities.html)
 - Prescott High School — Defensive Responsibilities (PDF, prescott.k12.wi.us)
+- [Wharton Sports Analytics — Optimization of lead distances (Moneyball 2025)](https://wsb.wharton.upenn.edu/wp-content/uploads/2025/09/Optimization-of-Lead-Distances_-Moneyball-2025.pdf)
+- [MLB.com glossary — Lead Distance](https://www.mlb.com/glossary/statcast/lead-distance)

@@ -38,7 +38,9 @@ play test compares against it.
 | Slides into first by the batter | 79 | 0 | 0 (rare dive to avoid a tag) |
 | Runner on third on the bag when a fly is caught, under two outs | 3 of 8 | 7 of 9 | always |
 | Fielders not back at their spot when the next pitch is thrown | 197 of 1,847 pitches | 8 of 1,989 | 0 |
-| Lead off first at release | 2.0 m | 2.0 m (not changed) | 3.2 to 3.5 m |
+| Lead off first at release | 2.0 m | 3.1 m (second pass, Steve said yes) | 3.2 to 3.5 m |
+| Lead off second / third at release | 2.0 m / 0.1 m | 4.7 m / 2.3 m | longer at second, short at third |
+| Extra lead taken with the pitch | 0.3 m | 1.8 m | a couple of shuffles |
 
 ## Situations to watch, one at a time
 
@@ -77,9 +79,10 @@ evidence named, not an impression.
   the cover assignment happens to put one there.
 - Backups are positioning only. A throwing error sails past the bag, but nobody is scripted to
   run it down from the backup spot.
-- Leads are 2.0 m at first and second, none at third, and there is no secondary lead on the
-  pitch. The lead is tied to the pickoff and steal balance (`rules::safe_lead_m`), so changing it
-  is a balance job (tune-balance), not a fix-now.
+- Leads were fixed in a second pass (3.3 m normal, pickoff line 4.7 m, full stretch 5.6 m, every
+  runner leads, 2 m secondary lead). The whole scale moved out together and
+  `RUNNER_OVERHEAD_SECS` took up the difference, so the steal race did not change; the N=100
+  balance sim passed untouched. Move them again only the same way.
 - A runner forced at second is called out about 3 m short and peels off without sliding.
 - The Coach has no check for any of these. A new Coach check is the right home for one that
   should never regress (coach skill, "Adding a check").

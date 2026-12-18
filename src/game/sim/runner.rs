@@ -286,17 +286,29 @@ fn take_leadoffs(
                 continue;
             }
         }
-        let target = if dueling && Some(runner.base) == candidate {
-            let next = base_pos(&field, runner.base + 1);
+        let target = if dueling {
+            let is_candidate = Some(runner.base) == candidate;
+            let next = next_bag_pos(&field, runner.base);
             let dir = (next - bag).normalize_or_zero();
-            if play.phase == Phase::Pitch && play.runners_going() {
+            if is_candidate && play.phase == Phase::Pitch && play.runners_going() {
                 // He's off with the pitch — the catcher's throw (above)
                 // or the call on a ball in play repaths him from here.
                 intent.target = Some(next);
                 intent.speed = ruleset.pace.runner_speed * legs(l);
                 continue;
             }
-            bag + dir * lead.lead_m
+            // Everybody leads, not only the man who might steal; and
+            // everybody takes his secondary lead with the pitch. Leads are
+            // regulation metres: a short yard leg never gives up more than
+            // a quarter of itself.
+            let shown = rules::shown_lead_m(
+                field.base_count().saturating_sub(runner.base),
+                runner.base == 0,
+                is_candidate,
+                lead.lead_m,
+                play.phase == Phase::Pitch,
+            );
+            bag + dir * shown.min(bag.distance(next) * 0.25)
         } else {
             bag
         };

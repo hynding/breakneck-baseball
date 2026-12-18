@@ -425,3 +425,39 @@ fn a_strong_catcher_arm_shortens_the_pop_time() {
     assert!((0.08..0.15).contains(&gained), "strong arm gains {gained}");
     assert_eq!(race(1.0).runner_secs, race(strong).runner_secs);
 }
+
+#[test]
+fn every_runner_leads_and_takes_a_secondary_lead_with_the_pitch() {
+    // On first: the duel's lead when he is the steal candidate, the normal
+    // lead when he is not (a man ahead of him).
+    assert_eq!(shown_lead_m(3, true, true, 4.0, false), 4.0);
+    assert_eq!(shown_lead_m(3, true, false, 4.0, false), LEAD_NORMAL_M);
+    // On second he is not held, so he shows more than the man on first.
+    assert!(shown_lead_m(2, false, true, LEAD_NORMAL_M, false) > LEAD_NORMAL_M);
+    // On third: short, and never the duel's stretch.
+    assert_eq!(
+        shown_lead_m(1, false, false, LEAD_MAX_M, false),
+        THIRD_BASE_LEAD_M
+    );
+    // The pitch adds the secondary lead for all of them.
+    for to_home in 1..=3 {
+        let before = shown_lead_m(to_home, to_home == 3, false, LEAD_NORMAL_M, false);
+        let with_pitch = shown_lead_m(to_home, to_home == 3, false, LEAD_NORMAL_M, true);
+        assert!((with_pitch - before - SECONDARY_LEAD_M).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn a_real_size_lead_still_gets_back_and_still_loses_to_a_fastball() {
+    // The normal lead is a real primary lead and is inside the pickoff line.
+    assert!((3.2..=3.5).contains(&LEAD_NORMAL_M));
+    assert!(LEAD_NORMAL_M + 1.0 < safe_lead_m() && safe_lead_m() < LEAD_MAX_M);
+    // And the race from it is the one the economy was tuned on: 3.38 s.
+    let race = steal_race(0, 1.0, &StealAttempt::on_first_move(PitchKind::Fastball));
+    assert!(
+        (race.runner_secs - 3.38).abs() < 0.01,
+        "{}",
+        race.runner_secs
+    );
+    assert!(!race.safe());
+}

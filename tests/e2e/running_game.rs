@@ -134,7 +134,7 @@ fn ghost_balls(app: &mut App) -> usize {
 #[test]
 fn a_pickoff_is_thrown_seen_and_called_at_the_tag() {
     let mut app = setup(Thumbs {
-        pickoff_past_lead: Some(4.2),
+        pickoff_past_lead: Some(5.3),
         call_steal: true,
         ..default()
     });
@@ -154,7 +154,7 @@ fn a_pickoff_is_thrown_seen_and_called_at_the_tag() {
     let tagged = run_until(&mut app, BUDGET, |app| {
         !app.world().resource::<Bases>().is_occupied(0)
     });
-    assert!(tagged.is_some(), "a 4.2 m lead must be picked off");
+    assert!(tagged.is_some(), "a 5.3 m lead must be picked off");
     let flight = app.world().resource::<Time>().elapsed_secs() - thrown_at;
     assert!(
         (0.7..=1.0).contains(&flight),
