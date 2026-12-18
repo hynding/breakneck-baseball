@@ -685,10 +685,10 @@ fn row_label(label: &str, focused: bool, device: ActiveDevice) -> String {
 fn controls_hint(device: ActiveDevice) -> String {
     const RUNNER: &str = "Esc pauses and lists every control";
     match device {
-        ActiveDevice::Gamepad => "D-pad / stick: move   A: choose   Left/Right: change\nStart: play   Select: settings   B: back\nIn play: stick to aim, A to pitch or swing\nB: steal or pick off   Y: bunt or walk him   Start pauses and lists every control"
+        ActiveDevice::Gamepad => "D-pad / stick: move   A: choose   Left/Right: change\nStart: play   Select: settings   B: back\nIn play: stick aims, A pitches or swings\nB: steal / pick off   Y: bunt / walk\nStart pauses and lists every control"
             .to_string(),
         ActiveDevice::Keyboard => format!(
-            "1 2 3: play  F I T D W N O G L: options  S: settings\nArrows + Enter also move and choose\nIn play: WASD + Space (P1), Arrows + Right-Ctrl or Right-Alt (P2)\nE / Right-Shift: steal or pick off   Q / Slash: bunt or walk him\n{RUNNER}{}",
+            "1 2 3: play  F I T D W N O G L: options  S: settings\nArrows + Enter also move and choose\nP1: WASD + Space   P2: Arrows + Right-Ctrl\nE / R-Shift: steal, pick off   Q / Slash: bunt, walk\n{RUNNER}{}",
             creator_hint()
         ),
         ActiveDevice::Touch => {

@@ -266,10 +266,12 @@ fn a_key_throws_the_pitch_it_names_to_the_edge_of_the_zone() {
         PitchKind::Changeup,
     ] {
         // The key's raw aim is all-or-nothing on the pitch's axis.
-        let key = kind.canonical_aim() / KEY_PITCH_AIM;
+        let key = kind.canonical_aim() / 0.6;
         let thrown = key_pitch_aim(key, true);
-        assert_eq!(thrown, kind.canonical_aim(), "{kind:?}");
         assert_eq!(PitchKind::from_aim(thrown), kind);
+        assert_eq!(thrown, key * KEY_PITCH_AIM, "{kind:?}");
+        // Inside the limit the CPU keeps so as not to throw at the batter.
+        assert!(thrown.x >= -0.45, "{kind:?} aimed at the batter: {thrown}");
     }
     // Two keys at once arrive clamped to the unit circle (0.71 each): both
     // axes are still pulled in to the key distance.

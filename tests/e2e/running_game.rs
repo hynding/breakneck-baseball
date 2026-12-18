@@ -30,6 +30,9 @@ struct Thumbs {
     call_steal: bool,
     /// The pitch aim.
     aim: Vec2,
+    /// A pitch aim held only on the frame of the pitch press: the tap of
+    /// "aim + action" a keyboard player makes.
+    tap_aim: Option<Vec2>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -86,6 +89,10 @@ fn drive(
     if thumbs.pitch == PitchPress::OnceInWindow && play.in_steal_window() && !pressed.0 {
         pressed.0 = true;
         defense.action = true;
+        if let Some(tap) = thumbs.tap_aim {
+            defense.aim = tap;
+            defense.digital_aim = true;
+        }
     }
 }
 
@@ -205,6 +212,66 @@ fn a_pitch_press_in_the_window_is_held_not_swallowed() {
         throw_kind(&app).is_none(),
         "a pitch press is never a pickoff"
     );
+}
+
+/// The press is the commit: a key player taps aim + action and lets go, and
+/// the pitch thrown when the window closes is the one that tap called. It
+/// used to be thrown with whatever was held at the window's end, so with a
+/// runner on every tapped pitch came out a changeup (play test 2026-12-18).
+#[test]
+fn a_pitch_tapped_in_the_window_keeps_the_aim_it_was_tapped_with() {
+    use breakneck_baseball::game::rules::PitchKind;
+    let mut app = setup(Thumbs {
+        pitch: PitchPress::OnceInWindow,
+        tap_aim: Some(Vec2::new(0.0, -1.0)),
+        ..default()
+    });
+    let thrown = run_until(&mut app, BUDGET, |app| {
+        app.world().resource::<Play>().pitch_kind().is_some()
+    });
+    assert!(thrown.is_some(), "the queued pitch was never thrown");
+    assert_eq!(
+        app.world().resource::<Play>().pitch_kind(),
+        Some(PitchKind::Curveball),
+        "the tap called a curveball"
+    );
+}
+
+/// A key's pitch goes where a pitcher would want it: nothing a key throws
+/// hits the batter, and the fastball is a strike if taken; the breaking
+/// balls finish off the edges, where the CPU throws them too (play
+/// test 2026-12-18: at full deflection every key slider plunked him).
+#[test]
+fn no_key_pitch_is_thrown_at_the_batter() {
+    use breakneck_baseball::game::rules;
+    for (key, strike) in [
+        (Vec2::new(0.0, 1.0), true),
+        (Vec2::new(0.0, -1.0), false),
+        (Vec2::new(-1.0, 0.0), false),
+        (Vec2::new(1.0, 0.0), false),
+    ] {
+        let mut app = setup(Thumbs {
+            pitch: PitchPress::OnceInWindow,
+            tap_aim: Some(key),
+            ..default()
+        });
+        let crossed = run_until(&mut app, BUDGET, |app| {
+            app.world().resource::<Play>().pitch_crossing().is_some()
+        });
+        assert!(crossed.is_some(), "the {key} pitch never reached the plate");
+        let cross = app.world().resource::<Play>().pitch_crossing().unwrap();
+        println!("key {key} crossed at {cross}");
+        assert!(
+            !rules::hits_batter(cross),
+            "key {key} hit the batter at {cross}"
+        );
+        if strike {
+            assert!(
+                rules::is_in_zone(cross),
+                "key {key} missed the zone at {cross}"
+            );
+        }
+    }
 }
 
 /// A called steal: the runner goes on first movement, the catcher's throw

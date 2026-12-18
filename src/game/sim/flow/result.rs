@@ -108,6 +108,7 @@ pub(super) fn result_phase(
     play.duel.jump_lead_m = rules::LEAD_NORMAL_M;
     play.duel.throw = None;
     play.duel.pitch_queued = false;
+    play.duel.queued_aim = None;
     play.duel.bunt = None;
     play.pitch.taken = false;
     play.live.pending_call = None;

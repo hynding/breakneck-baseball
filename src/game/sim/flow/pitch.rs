@@ -230,6 +230,7 @@ pub(super) fn pre_pitch(
         Umpire::new(&mut score, &mut bases, &rules_res, &mut banner).intentional_walk();
         order.advance(batter);
         play.duel.pitch_queued = false;
+        play.duel.queued_aim = None;
         lead.lead_m = rules::LEAD_NORMAL_M;
         lead.extended = false;
         lead.called = false;
@@ -253,6 +254,7 @@ pub(super) fn pre_pitch(
             !rules::pickoff_beats_runner(lead.lead_m),
         ));
         play.duel.pitch_queued = false;
+        play.duel.queued_aim = None;
         return;
     }
 
@@ -265,6 +267,7 @@ pub(super) fn pre_pitch(
         // thrown the moment the window closes — never swallowed.
         if intent.action {
             play.duel.pitch_queued = true;
+            play.duel.queued_aim = Some(rules::key_pitch_aim(intent.aim, intent.digital_aim));
         }
         return;
     }
@@ -276,7 +279,15 @@ pub(super) fn pre_pitch(
 
     if intent.action || play.duel.pitch_queued {
         play.duel.pitch_queued = false;
-        let aim = rules::key_pitch_aim(intent.aim, intent.digital_aim);
+        // An aim still held wins (he is adjusting); otherwise the pitch is
+        // the one called when the queued press went down.
+        let held = rules::key_pitch_aim(intent.aim, intent.digital_aim);
+        let queued = play.duel.queued_aim.take().unwrap_or(Vec2::ZERO);
+        let aim = if held != Vec2::ZERO || intent.action {
+            held
+        } else {
+            queued
+        };
         play.pitch.pending = Some((aim, rules::PitchKind::from_aim(aim)));
         play.phase = Phase::WindUp;
         play.timer = Timer::from_seconds(AnimClip::WindUp.duration(), TimerMode::Once);

@@ -309,6 +309,12 @@ struct DuelState {
     /// (the pickoff lives on its own button now, so a press here only ever
     /// means "pitch").
     pitch_queued: bool,
+    /// The aim held when that press was queued. The press is the commit:
+    /// a tap of aim + action during the window used to be thrown, once the
+    /// window closed, with whatever was held *then* (usually nothing), so
+    /// every pitch with a runner on came out a changeup down the middle
+    /// (play test 2026-12-18).
+    queued_aim: Option<Vec2>,
     /// A throw at a bag in the running game — a pickoff, or the catcher's
     /// throw on a steal — staged from release to tag.
     throw: Option<DuelThrow>,
@@ -424,6 +430,7 @@ impl Default for DuelState {
             hold: Timer::from_seconds(0.0, TimerMode::Once),
             pickoff_cooldown: Timer::from_seconds(0.0, TimerMode::Once),
             pitch_queued: false,
+            queued_aim: None,
             throw: None,
             bunt: None,
         }

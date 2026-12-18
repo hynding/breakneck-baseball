@@ -104,9 +104,12 @@ impl PitchKind {
 /// brush-back), which a stick reaches only by choice. A key has no partial
 /// press, so at full deflection every fastball sailed high and every slider
 /// hit the batter (play test 2026-12-18: 3 hit batsmen in 3 keyboard
-/// sliders). Keys throw each pitch to its [`PitchKind::canonical_aim`] spot
-/// instead: the pitch the key names, at the edge of the zone.
-pub const KEY_PITCH_AIM: f32 = 0.6;
+/// sliders). Keys aim just past the pitch-call threshold (0.35) instead,
+/// where the CPU aims its own: the fastball is a strike, the curve drops to
+/// the knees, and the slider and sinker finish a ball's width off the edges
+/// (slider at x ≈ +0.43, short of the batter at 0.52). Measured by
+/// `tests/e2e/running_game.rs`; 0.6 still put the slider in his ribs.
+pub const KEY_PITCH_AIM: f32 = 0.38;
 
 /// The aim a pitch is thrown with: a stick's aim as held, a key's aim pulled
 /// in to [`KEY_PITCH_AIM`] on each axis.
