@@ -247,6 +247,7 @@ pub(super) fn spawn_duel_panels(commands: &mut Commands, theme: &Theme) {
 /// (playtest 2026-08-20, TODO 2) — stale glyphs/chrome kept rendering after
 /// the mutation. The roots spawn visible, so the alpha-0-at-first-extract
 /// cull never applies to them.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update_duel_panels(
     (play, intro): (Res<Play>, Res<crate::game::intro::Intro>),
     score: Res<ScoreBoard>,
