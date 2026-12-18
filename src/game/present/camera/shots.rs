@@ -923,6 +923,14 @@ const TRACK_CATCH_MIN_FOV: f32 = 9.0_f32.to_radians();
 /// The catch framing is for the outfield: a landing spot at least this far
 /// from the plate (an infield pop keeps the wide floor).
 const TRACK_CATCH_DEPTH: f32 = 45.0;
+/// On a fly to the outfield the lens follows the ball's *ground track*, not
+/// the ball, while the ball is above this height (m). Chasing a ball 30 m
+/// up from behind home tilted the lens into the upper deck: four seconds of
+/// stands and sky with the outfielder a speck at the bottom edge (play test
+/// 2026-12-18). A broadcast leaves the ball to arrive and shows who is
+/// going to catch it and the wall he is running at; the ball drops back
+/// into the frame as it comes under this ceiling.
+const TRACK_FLY_CEILING: f32 = 10.0;
 /// How fast it pans and zooms after its subjects: quick enough for a
 /// 45 m/s liner, slow enough that a new subject (the throw, the chaser
 /// starting his run) reads as a pan, not a jump.
@@ -944,22 +952,34 @@ pub(super) fn tracking_cam(
     aspect: f32,
 ) -> (Vec3, Vec3, f32) {
     let ahead = ball.pos + ball.vel * LEAD_SECS;
-    let mut points = vec![ball.pos, ahead.with_y(ahead.y.max(0.0))];
-    let mut min_fov = TRACK_MIN_FOV;
-    if frame.airborne {
-        let (landing, _) = rules::predict_landing_from(
+    let landing = frame.airborne.then(|| {
+        rules::predict_landing_from(
             ball.pos,
             ball.vel,
             ball.spin,
             BALL_DRAG_FACTOR,
             MAGNUS_FACTOR,
             wind,
-        );
-        points.push(Vec3::new(landing.x, 1.0, landing.z));
-        if ball.vel.y < 0.0 && Vec2::new(landing.x, landing.z).length() >= TRACK_CATCH_DEPTH {
-            min_fov = TRACK_CATCH_MIN_FOV;
-        }
-    }
+        )
+        .0
+    });
+    // A fly to the outfield: follow where the ball is over the grass, and
+    // close on the catch as that, the landing spot and the chaser converge.
+    let deep_fly = landing.is_some_and(|l| Vec2::new(l.x, l.z).length() >= TRACK_CATCH_DEPTH);
+    let ceiling = if deep_fly {
+        TRACK_FLY_CEILING
+    } else {
+        f32::MAX
+    };
+    let seen = |p: Vec3| p.with_y(p.y.clamp(0.0, ceiling));
+    let ball_pos = seen(ball.pos);
+    let mut points = vec![ball_pos, seen(ahead)];
+    points.extend(landing.map(|l| Vec3::new(l.x, 1.0, l.z)));
+    let min_fov = if deep_fly {
+        TRACK_CATCH_MIN_FOV
+    } else {
+        TRACK_MIN_FOV
+    };
     points.extend(frame.chaser.map(|c| c + Vec3::Y));
     points.extend(frame.bag.map(|b| b + Vec3::Y * 0.5));
     let centre = points.iter().copied().sum::<Vec3>() / points.len() as f32;
@@ -969,13 +989,13 @@ pub(super) fn tracking_cam(
     let eye = Vec3::new(
         (centre.x * TRACK_SLIDE).clamp(-reach * 0.5, reach * 0.5),
         // A pop-up climbs past any fixed crane: keep above half its height.
-        (base.y + (depth * TRACK_RISE).min(base.y * TRACK_RISE_MAX)).max(ball.pos.y * 0.5),
+        (base.y + (depth * TRACK_RISE).min(base.y * TRACK_RISE_MAX)).max(ball_pos.y * 0.5),
         base.z + (depth * TRACK_DOLLY).min(reach * TRACK_DOLLY_MAX),
     );
     let to = |p: Vec3| (p - eye).normalize_or(Vec3::Z);
     let axis = points
         .iter()
-        .fold(to(ball.pos), |sum, p| sum + to(*p))
+        .fold(to(ball_pos), |sum, p| sum + to(*p))
         .normalize_or(Vec3::Z);
     let target = eye + axis * (centre - eye).length().max(1.0);
     let fov = fit_vfov(eye, target, &points, aspect, LEAD_MARGIN).clamp(min_fov, MAX_LEAD_FOV);

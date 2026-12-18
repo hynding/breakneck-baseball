@@ -739,6 +739,10 @@ fn spawn_board(mut commands: Commands, theme: Res<Theme>) {
         });
 }
 
+/// The window height (px) the board stacked over its controls dialog needs:
+/// the board's 19 rows plus the six-line dialog and the gap between them.
+const STACKED_BOARD_MIN_HEIGHT: f32 = 880.0;
+
 /// Lays the board and the controls dialog side by side on a short
 /// landscape screen (a phone held sideways): stacked, the two run taller
 /// than the window and the dialog was squashed to one clipped line.
@@ -752,8 +756,12 @@ fn fit_board_layout(
     };
     let size = window.size();
     // Below the height the UI was designed for, `ui::fit_ui_scale` is
-    // already shrinking everything; side by side buys the rest back.
-    let want = if size.x > size.y && size.y < crate::game::ui::DESIGN_SIZE.y {
+    // already shrinking everything; side by side buys the rest back. The
+    // stacked pair is taller than the design height, though: at 1024x768
+    // (a small laptop window, an iPad) the dialog's last line ran off the
+    // bottom of the screen (play test 2026-12-18), so stack only when the
+    // window has the whole of it.
+    let want = if size.x > size.y && size.y < STACKED_BOARD_MIN_HEIGHT {
         FlexDirection::Row
     } else {
         FlexDirection::Column

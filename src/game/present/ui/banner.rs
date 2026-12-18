@@ -253,6 +253,10 @@ pub(super) fn update_duel_panels(
     order: Res<BattingOrder>,
     rosters: Res<Rosters>,
     theme: Res<Theme>,
+    (controllers, mirror): (
+        Option<Res<crate::game::input::Controllers>>,
+        Option<Res<crate::game::input::AimMirror>>,
+    ),
     mut panels: Query<(&mut BackgroundColor, &mut BorderColor, &mut Visibility), With<DuelPanel>>,
     mut lines: Query<(&DuelLine, &mut Text, &mut TextColor)>,
 ) {
@@ -284,6 +288,28 @@ pub(super) fn update_duel_panels(
 
     let team_label = |team: Team| team.label();
     let batting = score.batting_team();
+    // The right-hand card is a cheat sheet for whoever holds a device. A
+    // human pitcher gets the pitch legend; when the CPU pitches, the pitch
+    // legend is noise to the human at the plate, so it shows his keys.
+    let cpu_pitching = controllers.as_ref().is_some_and(|c| {
+        c.source(score.fielding_team()) == crate::game::input::InputSource::Cpu
+            && c.source(batting) != crate::game::input::InputSource::Cpu
+    });
+    // Behind the pitcher the device's left/right is mirrored so *location*
+    // stays screen-relative (`AimMirror`); the pitch each side throws swaps
+    // with it, and the legend must say what the key really throws.
+    let mirrored = mirror.is_some_and(|m| m.0);
+    let (left_pitch, right_pitch) = if mirrored {
+        ("SINKER", "SLIDER")
+    } else {
+        ("SLIDER", "SINKER")
+    };
+    let legend = |pitching: &str, hitting: &str| {
+        (
+            if cpu_pitching { hitting } else { pitching }.to_string(),
+            ui.text_dim,
+        )
+    };
     let batting_runs = match batting {
         Team::Home => score.home_runs,
         Team::Away => score.away_runs,
@@ -317,11 +343,16 @@ pub(super) fn update_duel_panels(
                 team_label(score.fielding_team()).to_string(),
                 ui.text_primary,
             ),
-            DuelLineKind::LegendFast => ("AIM UP:    FASTBALL".to_string(), ui.text_dim),
-            DuelLineKind::LegendChange => ("NEUTRAL:   CHANGEUP".to_string(), ui.text_dim),
-            DuelLineKind::LegendCurve => ("AIM DOWN:  CURVEBALL".to_string(), ui.text_dim),
-            DuelLineKind::LegendSlider => ("AIM LEFT:  SLIDER".to_string(), ui.text_dim),
-            DuelLineKind::LegendSinker => ("AIM RIGHT: SINKER".to_string(), ui.text_dim),
+            DuelLineKind::LegendFast => legend("AIM UP:    FASTBALL", "ACTION:    SWING"),
+            DuelLineKind::LegendChange => legend("NEUTRAL:   CHANGEUP", "AIM L/R:   SPRAY THE HIT"),
+            DuelLineKind::LegendCurve => legend("AIM DOWN:  CURVEBALL", "AIM DOWN:  SEND RUNNER"),
+            DuelLineKind::LegendSlider => legend(
+                &format!("AIM LEFT:  {left_pitch}"),
+                "AIM UP:    HOLD RUNNER",
+            ),
+            DuelLineKind::LegendSinker => {
+                legend(&format!("AIM RIGHT: {right_pitch}"), "2ND BTN:   STEAL")
+            }
         };
         super::set_text_if_neq(&mut text, &value);
         super::set_color_if_neq(&mut color, tint);

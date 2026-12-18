@@ -8,7 +8,7 @@
 //! contact grades, balls in play) and a `frames` summary (real frame-time
 //! percentiles), so two runs diff as data rather than by eye.
 //!
-//! The module also carries the always-on wasm **beacon**: two console
+//! The module also carries the always-on wasm **beacon**: console
 //! breadcrumbs (`bb-state …`, `bb-first-pitch`) that browser automation
 //! watches to prove the real input path works end to end. The beacon is
 //! independent of the autoplay feature — it must fire on a normal build
@@ -448,6 +448,14 @@ mod beacon {
         log("bb-state menu");
     }
 
+    /// The pause board opening. Deliberately not a `bb-state` line: a
+    /// script waiting on state changes must not mistake a pause (the page
+    /// losing focus pauses the game) for the game ending. Resuming logs
+    /// `bb-state playing` again.
+    fn on_paused() {
+        log("bb-paused");
+    }
+
     fn on_game_over() {
         log("bb-state game-over");
     }
@@ -578,6 +586,7 @@ mod beacon {
             app.init_resource::<FirstPitchFired>()
                 .add_systems(OnEnter(GameState::Playing), on_playing)
                 .add_systems(OnEnter(GameState::MainMenu), on_menu)
+                .add_systems(OnEnter(GameState::Paused), on_paused)
                 .add_systems(OnEnter(GameState::GameOver), on_game_over)
                 .add_systems(crate::game::game_start(), reset_first_pitch)
                 .add_systems(

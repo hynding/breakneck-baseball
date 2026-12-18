@@ -290,6 +290,16 @@
     return { half: 'T', inning: 1, away: 0, home: 0, b: 0, s: 0, o: 0, on: '---' };
   };
   PT.over = () => PT.log.some((l) => /bb-state game-over/.test(l.msg));
+  // The game pauses itself when the page loses focus (the person clicks
+  // another window). True while the pause board is up.
+  PT.paused = () => {
+    for (let i = PT.log.length - 1; i >= 0; i--) {
+      if (/bb-paused/.test(PT.log[i].msg)) return true;
+      if (/bb-state/.test(PT.log[i].msg)) return false;
+    }
+    return false;
+  };
+  const ENDED = /bb-state (game-over|menu)/;
   // Plays the side that bats in half `me` ('B' = home, the 1P side; 'T' =
   // away, player two) until the game ends: pitches `aims` in turn on
   // defense and swings by `plan` on offense. `act` is that side's action
@@ -305,6 +315,7 @@
       let n = 0;
       while (!PT.stopFlag && !PT.over()) {
         try {
+          if (PT.paused()) { PT.pauses = (PT.pauses || 0) + 1; await PT.key('Escape'); await PT.sleep(1200); continue; }
           if (PT.score().half !== me) {
             const L = PT.log.length, t0 = now(), aim = aims[n % aims.length];
             await PT.seq(aim ? `${aim}+${act}` : act);
@@ -320,9 +331,10 @@
             }
             await PT.sleep(700);
           } else {
-            const p = await PT.next(/bb-pitch|bb-state/, 8000);
+            const p = await PT.next(/bb-pitch|bb-state|bb-paused/, 8000);
             if (!p) continue;
-            if (/bb-state/.test(p.msg)) break;
+            if (ENDED.test(p.msg)) break;
+            if (!/bb-pitch/.test(p.msg)) continue;
             const L = PT.log.indexOf(p);
             const pressIn = Number(/press_in_ms=(-?\d+)/.exec(p.msg)?.[1] ?? 300);
             const swing = plan(n, p.msg);

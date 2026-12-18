@@ -276,7 +276,8 @@ pub(super) fn pre_pitch(
 
     if intent.action || play.duel.pitch_queued {
         play.duel.pitch_queued = false;
-        play.pitch.pending = Some((intent.aim, rules::PitchKind::from_aim(intent.aim)));
+        let aim = rules::key_pitch_aim(intent.aim, intent.digital_aim);
+        play.pitch.pending = Some((aim, rules::PitchKind::from_aim(aim)));
         play.phase = Phase::WindUp;
         play.timer = Timer::from_seconds(AnimClip::WindUp.duration(), TimerMode::Once);
         play.pitch.crossing = None;

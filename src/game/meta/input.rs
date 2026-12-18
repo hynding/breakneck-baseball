@@ -47,6 +47,10 @@ pub struct TeamIntent {
     /// that aim by position rather than velocity — today the Zone Pad touch
     /// scheme. `None` for sticks/keys; the PCI adapter snaps to it when set.
     pub cursor: Option<Vec2>,
+    /// The aim came from keys: all-or-nothing, never a partial deflection.
+    /// Consumers that treat full deflection as an extreme (a pitch thrown
+    /// off the plate) read this to give keys the measured version instead.
+    pub digital_aim: bool,
 }
 
 impl TeamIntent {
@@ -58,6 +62,7 @@ impl TeamIntent {
     pub fn overlay(&mut self, preferred: &TeamIntent) {
         if preferred.aim != Vec2::ZERO {
             self.aim = preferred.aim;
+            self.digital_aim = preferred.digital_aim;
         }
         self.action |= preferred.action;
         self.action_held |= preferred.action_held;
@@ -502,6 +507,7 @@ fn keyboard_intent(keyboard: &ButtonInput<KeyCode>, scheme: KeyScheme) -> TeamIn
         // diagonal |aim| of 1.41 — a wider pitch envelope and a ~41% faster
         // diagonal PCI cursor than any pad player could reach (TODO 73).
         aim: aim.clamp_length_max(1.0),
+        digital_aim: aim != Vec2::ZERO,
         action: action_pressed,
         action_held: action_down,
         secondary: keyboard.just_pressed(secondary),

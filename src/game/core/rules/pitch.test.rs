@@ -253,3 +253,51 @@ fn an_occupied_first_base_takes_the_dropped_third_away() {
         true
     ));
 }
+
+// ── Keyboard pitch aim ────────────────────────────────────────────────────
+
+#[test]
+fn a_key_throws_the_pitch_it_names_to_the_edge_of_the_zone() {
+    for kind in [
+        PitchKind::Fastball,
+        PitchKind::Curveball,
+        PitchKind::Slider,
+        PitchKind::Sinker,
+        PitchKind::Changeup,
+    ] {
+        // The key's raw aim is all-or-nothing on the pitch's axis.
+        let key = kind.canonical_aim() / KEY_PITCH_AIM;
+        let thrown = key_pitch_aim(key, true);
+        assert_eq!(thrown, kind.canonical_aim(), "{kind:?}");
+        assert_eq!(PitchKind::from_aim(thrown), kind);
+    }
+    // Two keys at once arrive clamped to the unit circle (0.71 each): both
+    // axes are still pulled in to the key distance.
+    let up_and_in = key_pitch_aim(Vec2::new(-1.0, 1.0).normalize(), true);
+    assert_eq!(up_and_in, Vec2::new(-KEY_PITCH_AIM, KEY_PITCH_AIM));
+}
+
+#[test]
+fn a_stick_keeps_its_full_deflection() {
+    // The waste pitch off the plate is a stick's to throw.
+    let full = Vec2::new(-1.0, 0.0);
+    assert_eq!(key_pitch_aim(full, false), full);
+    let feather = Vec2::new(0.2, -0.4);
+    assert_eq!(key_pitch_aim(feather, false), feather);
+}
+
+#[test]
+fn a_keyboard_slider_no_longer_starts_at_the_batter() {
+    // Full deflection aims 0.6 m off the middle of the plate (the batter's
+    // body); a key's slider aims inside the full-deflection mark by the
+    // key factor.
+    let d = 18.44;
+    let full = pitch_velocity_kind(PitchKind::Slider, Vec2::new(-1.0, 0.0), d, 1.0);
+    let key = pitch_velocity_kind(
+        PitchKind::Slider,
+        key_pitch_aim(Vec2::new(-1.0, 0.0), true),
+        d,
+        1.0,
+    );
+    assert!(key.x.abs() < full.x.abs() * 0.75, "{} vs {}", key.x, full.x);
+}

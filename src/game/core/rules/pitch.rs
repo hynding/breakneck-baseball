@@ -99,6 +99,28 @@ impl PitchKind {
     }
 }
 
+/// How far a *key* aims a pitch, as a fraction of full stick deflection.
+/// Full deflection is deliberately off the plate (the waste pitch, the
+/// brush-back), which a stick reaches only by choice. A key has no partial
+/// press, so at full deflection every fastball sailed high and every slider
+/// hit the batter (play test 2026-12-18: 3 hit batsmen in 3 keyboard
+/// sliders). Keys throw each pitch to its [`PitchKind::canonical_aim`] spot
+/// instead: the pitch the key names, at the edge of the zone.
+pub const KEY_PITCH_AIM: f32 = 0.6;
+
+/// The aim a pitch is thrown with: a stick's aim as held, a key's aim pulled
+/// in to [`KEY_PITCH_AIM`] on each axis.
+pub fn key_pitch_aim(aim: Vec2, digital: bool) -> Vec2 {
+    if digital {
+        Vec2::new(
+            aim.x.signum() * aim.x.abs().ceil(),
+            aim.y.signum() * aim.y.abs().ceil(),
+        ) * KEY_PITCH_AIM
+    } else {
+        aim
+    }
+}
+
 /// Full-deflection pitch aim in meters of lateral plate target. Named (like
 /// its spray sibling below) so an aim-authority retune edits a dial, not a
 /// bare literal — the two are coincidentally equal, NOT one convention: this
