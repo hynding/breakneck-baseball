@@ -1,0 +1,116 @@
+// The Picket Fence Yard: Steve's front-yard game (2026-12-16).
+//
+// The base paths are a rectangular picket fence; its four corner posts are
+// the bases, and the post beside home plate is where a run scores. The
+// pitcher throws from the sidewalk outside the fence, the fielders play the
+// sidewalk, the street and the yards across it, and the houses across the
+// street (or the backyards behind them) are the home-run line. Outs after a
+// hit: a catch on the fly, or a peg that hits a runner off his post. Cars
+// drive down the street now and then.
+//
+// Coordinates: metres, home plate at the origin, +Z toward the street, first
+// base at -X (screen right from behind the plate). See `game::park`.
+ParkFile(
+    name: "Picket Fence Yard",
+    rules: (
+        innings: Some(3),
+        peg_outs: Some(true),
+        peg_range_m: Some(24.0),
+        // No leading off a post in the yard.
+        steal_window_secs: Some(0.0),
+    ),
+    field: (
+        base_positions: [(-10.00, 0.00, -1.00), (-10.00, 0.00, 13.00), (3.00, 0.00, 13.00)],
+        score_post: Some((3.00, 0.00, -1.00)),
+        // The pitcher's mat on the near sidewalk (z 20 to 22).
+        pitch_distance: 21.0,
+        fair_half_angle: 1.2217,
+        // Only the fielders' don't-run-into-the-street cap reads these: the
+        // home-run line is the zones.
+        fence_line: 38.0,
+        fence_center: 48.0,
+        hit_scale: 0.4,
+        peg_radius: 4.5,
+        // Pitcher + three: up and down the street and across it.
+        fielder_positions: [(-14.0, 0.0, 25.0), (9.0, 0.0, 25.0), (-3.0, 0.0, 36.0)],
+        umpire_positions: [(0.0, 0.0, -2.2)],
+        bounds: 90.0,
+        broadcast_eye: (0.0, 7.0, -12.0),
+        broadcast_target: (0.0, 1.0, 5.0),
+        duel_eye: (-0.35, 1.3, -1.2),
+        duel_target: (0.0, 0.3, 4.0),
+        behind_pitcher_eye: (1.0, 2.9, 26.0),
+        behind_pitcher_target: (0.0, 0.5, 0.0),
+        batting_zoom_eye: (0.2, 1.25, -2.0),
+        batting_zoom_target: (-0.15, 0.6, 6.0),
+        scenery: FrontYard,
+        zones: [
+            // The yard inside the fence: the runners' ground, not the
+            // fielders' (a chaser may still hop in after a loose ball).
+            (
+                name: "the yard",
+                footprint: [(-10.00, -1.00), (3.00, -1.00), (3.00, 13.00), (-10.00, 13.00)],
+                y_min: 0.0,
+                y_max: 3.0,
+                outcome: InPlay,
+                solid: false,
+                fielders_out: true,
+            ),
+            // Past the houses across the street: over a roof or between two
+            // houses, it's gone.
+            (
+                name: "backyards",
+                footprint: [(-100.0, 48.0), (100.0, 48.0), (100.0, 248.0), (-100.0, 248.0)],
+                y_min: 0.0,
+                y_max: 1000.0,
+                outcome: HomeRun,
+                solid: false,
+            ),
+        ],
+        props: [
+        Block(name: "house 0 walls", at: (0.00, 0.00, -16.50), size: (14.00, 5.00, 7.00), color: (0.78, 0.72, 0.58), zone: Some(InPlay)),
+        Block(name: "house 0 roof", at: (0.00, 5.00, -16.50), size: (15.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(InPlay)),
+        Block(name: "house 1 walls", at: (-30.00, 0.00, -16.50), size: (12.00, 5.00, 7.00), color: (0.62, 0.68, 0.74), zone: Some(InPlay)),
+        Block(name: "house 1 roof", at: (-30.00, 5.00, -16.50), size: (13.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(InPlay)),
+        Block(name: "house 2 walls", at: (30.00, 0.00, -16.50), size: (12.00, 5.00, 7.00), color: (0.62, 0.68, 0.74), zone: Some(InPlay)),
+        Block(name: "house 2 roof", at: (30.00, 5.00, -16.50), size: (13.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(InPlay)),
+        Block(name: "house 3 walls", at: (-44.00, 0.00, 44.00), size: (14.00, 5.50, 7.00), color: (0.78, 0.72, 0.58), zone: Some(HomeRun)),
+        Block(name: "house 3 roof", at: (-44.00, 5.60, 44.00), size: (15.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(HomeRun)),
+        Block(name: "house 4 walls", at: (-22.00, 0.00, 44.00), size: (14.00, 5.50, 7.00), color: (0.62, 0.68, 0.74), zone: Some(HomeRun)),
+        Block(name: "house 4 roof", at: (-22.00, 5.60, 44.00), size: (15.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(HomeRun)),
+        Block(name: "house 5 walls", at: (0.00, 0.00, 44.00), size: (14.00, 5.50, 7.00), color: (0.62, 0.68, 0.74), zone: Some(HomeRun)),
+        Block(name: "house 5 roof", at: (0.00, 5.60, 44.00), size: (15.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(HomeRun)),
+        Block(name: "house 6 walls", at: (22.00, 0.00, 44.00), size: (14.00, 5.50, 7.00), color: (0.62, 0.68, 0.74), zone: Some(HomeRun)),
+        Block(name: "house 6 roof", at: (22.00, 5.60, 44.00), size: (15.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(HomeRun)),
+        Block(name: "house 7 walls", at: (44.00, 0.00, 44.00), size: (14.00, 5.50, 7.00), color: (0.78, 0.72, 0.58), zone: Some(HomeRun)),
+        Block(name: "house 7 roof", at: (44.00, 5.60, 44.00), size: (15.00, 1.20, 8.00), color: (0.35, 0.22, 0.18), zone: Some(HomeRun)),
+        Block(name: "our front door", at: (0.00, 0.00, -12.90), size: (1.40, 2.40, 0.20), color: (0.30, 0.34, 0.42), zone: None),
+        Block(name: "our left window", at: (-4.00, 1.90, -12.90), size: (2.00, 1.40, 0.20), color: (0.30, 0.34, 0.42), zone: None),
+        Block(name: "our right window", at: (4.00, 1.90, -12.90), size: (2.00, 1.40, 0.20), color: (0.30, 0.34, 0.42), zone: None),
+        PicketFence(name: "near fence", from: (3.00, -1.00), to: (-10.00, -1.00), height: 1.0, zone: Some(InPlay)),
+        PicketFence(name: "right fence", from: (-10.00, -1.00), to: (-10.00, 13.00), height: 1.0, zone: Some(InPlay)),
+        PicketFence(name: "far fence", from: (-10.00, 13.00), to: (3.00, 13.00), height: 1.0, zone: Some(InPlay)),
+        PicketFence(name: "left fence", from: (3.00, 13.00), to: (3.00, -1.00), height: 1.0, zone: Some(InPlay)),
+        Post(name: "first post", at: (-10.00, -1.00), height: 1.3, zone: Some(InPlay)),
+        Post(name: "second post", at: (-10.00, 13.00), height: 1.3, zone: Some(InPlay)),
+        Post(name: "third post", at: (3.00, 13.00), height: 1.3, zone: Some(InPlay)),
+        Post(name: "home post", at: (3.00, -1.00), height: 1.3, zone: Some(InPlay)),
+        PicketFence(name: "lot line -33", from: (-33.00, 32.50), to: (-33.00, 39.50), height: 1.0, zone: Some(InPlay)),
+        PicketFence(name: "lot line 33", from: (33.00, 32.50), to: (33.00, 39.50), height: 1.0, zone: Some(InPlay)),
+        Tree(at: (-33.00, 40.00), scale: 1.1),
+        Tree(at: (-11.00, 53.00), scale: 1.0),
+        Tree(at: (11.00, 53.00), scale: 0.9),
+        Tree(at: (33.00, 40.00), scale: 1.15),
+        Tree(at: (-20.00, -11.00), scale: 1.2),
+        Tree(at: (20.00, -11.00), scale: 1.05),
+        ],
+        road: Some((
+            z: 26.0,
+            half_width: 4.0,
+            half_length: 120.0,
+            speed: 9.0,
+            mean_gap_secs: 30.0,
+            stun_secs: 4.0,
+        )),
+    ),
+)

@@ -68,12 +68,22 @@ fn the_ball_hits_the_houses_the_zones_call_home_runs() {
 }
 
 #[test]
-fn the_hedges_stop_the_ball_too() {
+fn the_picket_fence_and_its_posts_stop_the_ball_too() {
     let mut app = front_yard_game();
-    // The right-side hedge (x = -16, 0.8 m thick) at knee height.
+    // Knee-high across the yard toward the far fence (z 13).
     let toi =
-        ray(&mut app, Vec3::new(-10.0, 0.5, 10.0), Vec3::NEG_X, 20.0).expect("the hedge is solid");
-    assert!((toi - 5.6).abs() < 0.05, "hedge face at x={}", -10.0 - toi);
+        ray(&mut app, Vec3::new(-4.0, 0.5, 5.0), Vec3::Z, 20.0).expect("the far fence is solid");
+    assert!((toi - 7.94).abs() < 0.05, "fence face at z={}", 5.0 + toi);
+    // Over the fence's 1 m top, nothing until the street.
+    assert_eq!(
+        ray(&mut app, Vec3::new(-4.0, 1.2, 5.0), Vec3::Z, 20.0),
+        None,
+        "a liner clears the pickets"
+    );
+    // The home post, at head height above the pickets.
+    let toi = ray(&mut app, Vec3::new(3.0, 1.2, 3.0), Vec3::NEG_Z, 10.0)
+        .expect("the home post stands above the fence");
+    assert!((toi - 3.92).abs() < 0.05, "post face at z={}", 3.0 - toi);
 }
 
 #[test]

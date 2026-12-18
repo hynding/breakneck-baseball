@@ -77,7 +77,9 @@ fn batters_box_clears_the_plate() {
 /// expected; reverted after confirming the failure.
 #[test]
 fn foul_lines_pass_through_first_and_third_base() {
-    for variant in [VariantId::Standard, VariantId::FrontYard] {
+    // A diamond's bags sit on its foul lines; the yard's corner posts do
+    // not (its lines are the fair wedge's edges, `foul_line_span`).
+    for variant in [VariantId::Standard] {
         let field = variant.field();
         for &base_index in &[0, field.base_count() - 1] {
             let base = field.base_positions[base_index];

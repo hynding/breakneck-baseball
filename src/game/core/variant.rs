@@ -10,7 +10,9 @@
 use bevy::math::{Vec2, Vec3};
 use bevy::prelude::{Reflect, Resource};
 
-use crate::game::park::{Zone, ZoneOutcome};
+use serde::{Deserialize, Serialize};
+
+use crate::game::park::{ParkFile, Prop, Road, Zone};
 use crate::game::rules::{HALF_DIAGONAL, PITCH_DISTANCE};
 
 /// Standard-park set depth of the second baseman and shortstop: 44.5 m along
@@ -57,6 +59,7 @@ impl Ruleset {
         diff!(counts.outs_per_half);
         diff!(counts.innings);
         diff!(counts.peg_outs);
+        diff!(counts.peg_range_m);
         diff!(counts.steal_window_secs);
         diff!(batting.perfect_ms);
         diff!(batting.solid_ms);
@@ -112,6 +115,9 @@ pub struct CountRules {
     /// Whether a batted ball landing near a fielder pegs the runner out
     /// (front-yard rules: outs by hitting the runner with the ball).
     pub peg_outs: bool,
+    /// The longest throw that can still peg a runner (metres); past it the
+    /// throw only gets the ball back in. Only read when `peg_outs` is set.
+    pub peg_range_m: f32,
     /// Length of the pre-pitch steal window (seconds): with a runner able to
     /// steal, the pitch is held this long while the leadoff/pickoff duel
     /// runs. Zero disables the window.
@@ -285,7 +291,8 @@ pub fn next_innings(current: u32) -> u32 {
 }
 
 /// Field geometry and personnel. Home plate is implicitly at the origin.
-#[derive(Resource, Clone, Debug, Reflect)]
+/// Serde-ready: every park but the stadium is a park file (`game::park`).
+#[derive(Resource, Clone, Debug, Reflect, Serialize, Deserialize)]
 pub struct FieldSpec {
     /// Bases in running order (first base first); the last base leads home.
     pub base_positions: Vec<Vec3>,
@@ -337,10 +344,20 @@ pub struct FieldSpec {
     /// keeps the classic radial fence ([`crate::game::rules::fence_at`]) as
     /// the home-run line; a non-empty list calls home runs from the zones
     /// alone (`rules::classify_flight`), and its solid zones get colliders.
+    #[serde(default)]
     pub zones: Vec<Zone>,
+    /// What the park file draws besides the ground (`Scenery`): houses,
+    /// fences, posts, trees. A prop naming a zone outcome is also a zone
+    /// (added to [`Self::zones`] when the file loads).
+    #[serde(default)]
+    pub props: Vec<Prop>,
+    /// The street the cars drive down, if the park has one.
+    #[serde(default)]
+    pub road: Option<Road>,
     /// Where a run scores, when that isn't home plate: the yard's corner
     /// post nearest the plate. The batter still bats from the origin; the
     /// last leg of the bases ends here. `None` scores at the plate.
+    #[serde(default)]
     pub score_post: Option<Vec3>,
 }
 
@@ -390,7 +407,7 @@ impl FieldSpec {
 }
 
 /// Which spawn routine builds the surroundings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Reflect)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 pub enum Scenery {
     /// Classic ballpark: infield diamond, mound, foul poles, outfield wall.
     Stadium,
@@ -403,15 +420,28 @@ pub enum Scenery {
 pub enum VariantId {
     #[default]
     Standard,
+    /// The first park file: the Picket Fence Yard.
     FrontYard,
+    /// Any further park file, by its index in [`crate::game::park::PARK_FILES`].
+    Park(u8),
 }
 
 impl VariantId {
     /// The next variant in the menu cycle (wraps).
     pub fn next(self) -> VariantId {
+        let count = crate::game::park::PARK_FILES.len();
+        let after = |i: usize| {
+            if i + 1 < count {
+                VariantId::Park((i + 1) as u8)
+            } else {
+                VariantId::Standard
+            }
+        };
         match self {
-            VariantId::Standard => VariantId::FrontYard,
-            VariantId::FrontYard => VariantId::Standard,
+            VariantId::Standard if count > 0 => VariantId::FrontYard,
+            VariantId::Standard => VariantId::Standard,
+            VariantId::FrontYard => after(0),
+            VariantId::Park(i) => after(i as usize),
         }
     }
 
@@ -419,7 +449,7 @@ impl VariantId {
     pub fn label(self) -> &'static str {
         match self {
             VariantId::Standard => "Classic Stadium",
-            VariantId::FrontYard => "Front Yard",
+            _ => self.park().map_or("Park", |p| p.name.as_str()),
         }
     }
 
@@ -433,6 +463,7 @@ impl VariantId {
                     outs_per_half: 3,
                     innings: 9,
                     peg_outs: false,
+                    peg_range_m: 0.0,
                     steal_window_secs: 1.5,
                 },
                 batting: BattingTuning {
@@ -448,29 +479,25 @@ impl VariantId {
                 },
                 pace: PaceTuning::default(),
             },
-            // Kid's rules: short games, outs by pegging the runner.
-            VariantId::FrontYard => Ruleset {
-                counts: CountRules {
-                    balls_per_walk: 4,
-                    strikes_per_out: 3,
-                    outs_per_half: 3,
-                    innings: 3,
-                    peg_outs: true,
-                    steal_window_secs: 1.5,
-                },
-                batting: BattingTuning {
-                    perfect_ms: 40.0,
-                    solid_ms: 90.0,
-                    foul_ms: 130.0,
-                    exit_weak: 0.65,
-                    exit_solid: 0.95,
-                    exit_perfect: 1.28,
-                    pull_yaw_per_ms: 0.006,
-                    cpu_timing_spread_ms: 195.0,
-                    pci_radius_m: 0.20,
-                },
-                pace: PaceTuning::default(),
-            },
+            // A park file's rules: Standard's, with the file's changes.
+            VariantId::FrontYard | VariantId::Park(_) => {
+                let park = self.park().expect("a park variant has a park file");
+                let mut rules = VariantId::Standard.rules();
+                let o = &park.rules;
+                if let Some(v) = o.innings {
+                    rules.counts.innings = v;
+                }
+                if let Some(v) = o.peg_outs {
+                    rules.counts.peg_outs = v;
+                }
+                if let Some(v) = o.peg_range_m {
+                    rules.counts.peg_range_m = v;
+                }
+                if let Some(v) = o.steal_window_secs {
+                    rules.counts.steal_window_secs = v;
+                }
+                rules
+            }
         }
     }
 
@@ -580,201 +607,29 @@ impl VariantId {
                 batting_zoom_target: Vec3::new(-0.15, 0.6, 6.0),
                 scenery: Scenery::Stadium,
                 zones: Vec::new(),
+                props: Vec::new(),
+                road: None,
                 score_post: None,
             },
-            // A front lawn: four bases across the lawn corners, the defense
-            // strung out over the sidewalks and the neighbours' yards, and a
-            // home run means clearing the houses across the street.
-            VariantId::FrontYard => FieldSpec {
-                // Running order sweeps screen-right (−X) to screen-left (+X),
-                // mirroring the stadium's first-base-at-−X convention.
-                base_positions: vec![
-                    Vec3::new(-8.0, 0.0, 6.0),
-                    Vec3::new(-10.0, 0.0, 14.0),
-                    Vec3::new(10.0, 0.0, 14.0),
-                    Vec3::new(8.0, 0.0, 6.0),
-                ],
-                pitch_distance: 10.0,
-                fair_half_angle: 55.0_f32.to_radians(),
-                fence_line: 38.0,
-                fence_center: 48.0,
-                hit_scale: 0.4,
-                peg_radius: 4.5,
-                fielder_positions: vec![
-                    Vec3::new(12.0, 0.0, 20.0),  // right sidewalk
-                    Vec3::new(-12.0, 0.0, 20.0), // left sidewalk
-                    Vec3::new(0.0, 0.0, 34.0),   // across-the-street yard
-                ],
-                // A kid's game gets one grown-up calling it from the lawn.
-                umpire_positions: vec![Vec3::new(0.0, 0.0, -2.2)],
-                bounds: 90.0,
-                broadcast_eye: Vec3::new(0.0, 7.0, -12.0),
-                broadcast_target: Vec3::new(0.0, 1.0, 5.0),
-                // No catcher on the lawn (see `fielder_positions` above —
-                // none sits at z<0); the lone plate umpire (z=-2.2, front
-                // surface ~z=-1.8) stays behind the eye at z=-1.25, so
-                // nothing needs hiding here. Same full-body batter framing
-                // contract as Standard's `duel_eye` (80–90% of screen
-                // height, camera test is the arbiter), scaled a touch lower
-                // for the lawn's cosier geometry.
-                // Same 0.35 m step toward first as Standard (TODO 9), sized
-                // down with the lawn, with the same half-step closer to keep
-                // the batter-height contract.
-                duel_eye: Vec3::new(-0.35, 1.3, -1.2),
-                duel_target: Vec3::new(0.0, 0.3, 4.0),
-                // Standard's pitcher cam over the shorter lawn pitch
-                // distance: the same over-the-shoulder offset from the
-                // rubber, so the pitcher frames the same; the batter, nearer,
-                // reads a little larger. The sole umpire (z=-2.2) stays well
-                // outside the near-eye occlusion cone.
-                behind_pitcher_eye: Vec3::new(1.0, 2.9, 10.0 + 5.0),
-                behind_pitcher_target: Vec3::new(0.0, 0.5, 0.0),
-                // Same composition contract as Standard's `batting_zoom_eye`
-                // (the camera test is the arbiter) and the same eye: the
-                // batter's geometry is identical in both parks. The lone
-                // plate umpire (z=-2.2, no catcher on the lawn) sits right
-                // at this lens, so the lens-brush rule in
-                // `camera::hide_occluders` hides him for the duel.
-                batting_zoom_eye: Vec3::new(0.2, 1.25, -2.0),
-                batting_zoom_target: Vec3::new(-0.15, 0.6, 6.0),
-                scenery: Scenery::FrontYard,
-                zones: front_yard_zones(),
-                score_post: None,
-            },
+            // Every other park is a park file (`game::park`,
+            // `src/game/core/parks/`).
+            VariantId::FrontYard | VariantId::Park(_) => self
+                .park()
+                .expect("a park variant has a park file")
+                .field
+                .clone(),
         }
     }
-}
 
-// ── Front yard layout ─────────────────────────────────────────────────────────
-
-/// One house on the front-yard set: walls plus a roof slab. The scenery
-/// (`present::field::stadium::spawn_front_yard`) draws exactly these boxes
-/// and [`front_yard_zones`] turns the same numbers into zones, so what the
-/// ball hits is what the player sees.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct YardHouse {
-    /// Footprint centre (x, z).
-    pub x: f32,
-    pub z: f32,
-    /// Wall box: width (X), height (Y), depth (Z).
-    pub walls: Vec3,
-    /// Roof slab: width, thickness, depth; sits centred at `roof_y`.
-    pub roof: Vec3,
-    pub roof_y: f32,
-    /// Across the street (in the field of play) rather than behind home.
-    pub across_street: bool,
-    /// Painted like the neighbours' houses (blue-grey) rather than ours.
-    pub neighbour_paint: bool,
-}
-
-const fn across(x: f32, neighbour_paint: bool) -> YardHouse {
-    YardHouse {
-        x,
-        z: 44.0,
-        walls: Vec3::new(14.0, 5.5, 7.0),
-        roof: Vec3::new(15.0, 1.2, 8.0),
-        roof_y: 6.2,
-        across_street: true,
-        neighbour_paint,
+    /// The park file behind this variant (`None` for the stadium).
+    pub fn park(self) -> Option<&'static ParkFile> {
+        let parks = crate::game::park::parks();
+        match self {
+            VariantId::Standard => None,
+            VariantId::FrontYard => parks.first(),
+            VariantId::Park(i) => parks.get(i as usize),
+        }
     }
-}
-
-/// The houses on the front-yard set: our house and its neighbours behind
-/// home, and the row across the street whose roofs are the home-run line.
-pub const FRONT_YARD_HOUSES: [YardHouse; 8] = [
-    YardHouse {
-        x: 0.0,
-        z: -16.5,
-        walls: Vec3::new(14.0, 5.0, 7.0),
-        roof: Vec3::new(15.0, 1.2, 8.0),
-        roof_y: 5.6,
-        across_street: false,
-        neighbour_paint: false,
-    },
-    YardHouse {
-        x: -30.0,
-        z: -16.5,
-        walls: Vec3::new(12.0, 5.0, 7.0),
-        roof: Vec3::new(13.0, 1.2, 8.0),
-        roof_y: 5.6,
-        across_street: false,
-        neighbour_paint: true,
-    },
-    YardHouse {
-        x: 30.0,
-        z: -16.5,
-        walls: Vec3::new(12.0, 5.0, 7.0),
-        roof: Vec3::new(13.0, 1.2, 8.0),
-        roof_y: 5.6,
-        across_street: false,
-        neighbour_paint: true,
-    },
-    across(-44.0, false),
-    across(-22.0, true),
-    across(0.0, true),
-    across(22.0, true),
-    across(44.0, false),
-];
-
-/// The front yard's side hedges: (centre, size).
-pub const FRONT_YARD_HEDGES: [(Vec3, Vec3); 2] = [
-    (Vec3::new(16.0, 0.5, 10.0), Vec3::new(0.8, 1.0, 16.0)),
-    (Vec3::new(-16.0, 0.5, 10.0), Vec3::new(0.8, 1.0, 16.0)),
-];
-
-/// Where the backyards behind the row across the street begin: past the
-/// houses' back eaves. A fly that reaches them — over a roof or between two
-/// houses — is gone.
-pub const FRONT_YARD_BACKYARD_Z: f32 = 48.0;
-
-/// The front yard's zones: every house (walls and roof) is solid; the row
-/// across the street is the home-run line, as are the backyards behind it;
-/// our own houses behind home and the hedges are solid but in play.
-pub fn front_yard_zones() -> Vec<Zone> {
-    let mut zones = Vec::new();
-    for (i, h) in FRONT_YARD_HOUSES.iter().enumerate() {
-        let outcome = if h.across_street {
-            ZoneOutcome::HomeRun
-        } else {
-            ZoneOutcome::InPlay
-        };
-        zones.push(Zone::block(
-            format!("house {i} walls"),
-            Vec3::new(h.x, 0.0, h.z),
-            h.walls,
-            outcome,
-            true,
-        ));
-        let mut roof = Zone::block(
-            format!("house {i} roof"),
-            Vec3::new(h.x, 0.0, h.z),
-            h.roof,
-            outcome,
-            true,
-        );
-        roof.y_min = h.roof_y - h.roof.y / 2.0;
-        roof.y_max = h.roof_y + h.roof.y / 2.0;
-        zones.push(roof);
-    }
-    for (i, (center, size)) in FRONT_YARD_HEDGES.iter().enumerate() {
-        zones.push(Zone::block(
-            format!("hedge {i}"),
-            *center,
-            *size,
-            ZoneOutcome::InPlay,
-            true,
-        ));
-    }
-    let mut backyards = Zone::block(
-        "backyards",
-        Vec3::new(0.0, 0.0, FRONT_YARD_BACKYARD_Z + 100.0),
-        Vec3::new(200.0, 1000.0, 200.0),
-        ZoneOutcome::HomeRun,
-        false,
-    );
-    backyards.y_min = 0.0;
-    zones.push(backyards);
-    zones
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

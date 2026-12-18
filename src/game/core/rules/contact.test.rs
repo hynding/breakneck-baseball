@@ -484,9 +484,13 @@ fn front_yard_fly_into_the_house_across_the_street_is_a_home_run() {
     let field = crate::game::variant::VariantId::FrontYard.field();
     // Straightaway, rising gently: sweep the speed until the flight first
     // reaches the house row across the street (z 40–48).
+    // (Slower flights come down on the yard's picket fence first.)
     let trace = (20..80)
         .map(|s| yard_flight(s as f32 * 0.5, 15.0, 0.0))
-        .find(|t| t.hit.is_some())
+        .find(|t| {
+            t.hit
+                .is_some_and(|h| field.zones[h.zone].name.starts_with("house"))
+        })
         .expect("some speed reaches the houses");
     let hit = trace.hit.unwrap();
     let zone = &field.zones[hit.zone];

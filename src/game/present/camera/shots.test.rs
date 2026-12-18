@@ -275,14 +275,14 @@ fn the_runner_cam_hands_over_to_the_bag() {
             false
         ));
     }
-    // The front lawn: the across-the-street fielder's throw qualifies, a
-    // sidewalk fielder's never does.
+    // The yard: the across-the-street fielder's throw qualifies; a ball
+    // gathered in the yard itself never does.
     let lawn = VariantId::FrontYard.field();
     let to = lawn.base_positions[0];
     for (spot, want) in [
         (lawn.fielder_positions[2], true),
-        (lawn.fielder_positions[0], false),
-        (lawn.fielder_positions[1], false),
+        (Vec3::new(-5.0, 0.0, 8.0), false),
+        (Vec3::new(2.0, 0.0, 12.0), false),
     ] {
         let from = spot + Vec3::Y * 1.5;
         assert_eq!(
@@ -425,11 +425,7 @@ fn base_cam_frames_every_bag_from_outside_the_diamond() {
         let f = id.field();
         let centre = f.base_positions.iter().copied().sum::<Vec3>() / (f.base_count() as f32 + 1.0);
         for base in 0..=f.base_count() {
-            let bag = if base == f.base_count() {
-                Vec3::ZERO
-            } else {
-                f.base_positions[base]
-            };
+            let bag = f.bag(base);
             let (eye, target) = base_cam(&f, base);
             assert!(
                 (target - bag).length() < 1.0,

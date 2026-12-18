@@ -86,6 +86,7 @@ pub(super) fn spawn_field(
             );
         }
     }
+    super::stadium::spawn_props(&mut commands, &mut meshes, &mut materials, &field);
     super::stadium::spawn_zone_colliders(&mut commands, &field);
     spawn_bases(&mut commands, &mut meshes, &mut materials, &field);
     spawn_chalk_lines(&mut commands, &mut meshes, &mut materials, &field);
@@ -285,6 +286,11 @@ fn spawn_bases(
     };
 
     spawn(None, Vec3::ZERO, 0.01, home_mesh, home_material);
+    // A park whose runs score at a post (the yard) uses its fence posts
+    // as bases: they are props, so no bags.
+    if field.score_post.is_some() {
+        return;
+    }
     for (i, pos) in field.base_positions.iter().enumerate() {
         spawn(
             Some(i),
@@ -499,8 +505,16 @@ fn spawn_batters_box(
 /// re-deriving the same formula in a test (which would pass even if this
 /// function regressed).
 fn foul_line_span(field: &FieldSpec, base_index: usize) -> Option<(Vec3, Vec3)> {
-    let base = field.base_positions[base_index];
-    let dir = Vec3::new(base.x, 0.0, base.z).normalize_or_zero();
+    // Along the edge of the fair wedge (`rules::is_fair`) on that base's
+    // side: through first and third on a diamond, and still the true foul
+    // line in a yard whose posts don't sit on it.
+    let side = if field.base_positions[base_index].x < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let (sin, cos) = field.fair_half_angle.sin_cos();
+    let dir = Vec3::new(side * sin, 0.0, cos).normalize_or_zero();
     if dir == Vec3::ZERO {
         return None;
     }
