@@ -266,9 +266,12 @@ fn no_key_pitch_is_thrown_at_the_batter() {
             "key {key} hit the batter at {cross}"
         );
         if strike {
+            // Inside the zone with room to spare: a live pitcher's ride
+            // varies, and a key's fastball has to stay a strike.
             assert!(
-                rules::is_in_zone(cross),
-                "key {key} missed the zone at {cross}"
+                rules::is_in_zone(cross) && cross.y < rules::ZONE_HIGH - 0.08,
+                "key {key} is not safely a strike at {cross} (zone top {})",
+                rules::ZONE_HIGH
             );
         }
     }

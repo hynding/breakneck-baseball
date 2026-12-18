@@ -345,12 +345,11 @@ pub(super) fn update_duel_panels(
                 ui.text_primary,
             ),
             DuelLineKind::LegendFast => legend("AIM UP:    FASTBALL", "ACTION:    SWING"),
-            DuelLineKind::LegendChange => legend("NEUTRAL:   CHANGEUP", "AIM L/R:   SPRAY THE HIT"),
-            DuelLineKind::LegendCurve => legend("AIM DOWN:  CURVEBALL", "AIM DOWN:  SEND RUNNER"),
-            DuelLineKind::LegendSlider => legend(
-                &format!("AIM LEFT:  {left_pitch}"),
-                "AIM UP:    HOLD RUNNER",
-            ),
+            DuelLineKind::LegendChange => legend("NEUTRAL:   CHANGEUP", "AIM L/R:   SPRAY"),
+            DuelLineKind::LegendCurve => legend("AIM DOWN:  CURVEBALL", "AIM DOWN:  RUN"),
+            DuelLineKind::LegendSlider => {
+                legend(&format!("AIM LEFT:  {left_pitch}"), "AIM UP:    HOLD")
+            }
             DuelLineKind::LegendSinker => {
                 legend(&format!("AIM RIGHT: {right_pitch}"), "2ND BTN:   STEAL")
             }

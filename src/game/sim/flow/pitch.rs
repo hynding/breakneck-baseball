@@ -267,7 +267,7 @@ pub(super) fn pre_pitch(
         // thrown the moment the window closes — never swallowed.
         if intent.action {
             play.duel.pitch_queued = true;
-            play.duel.queued_aim = Some(rules::key_pitch_aim(intent.aim, intent.digital_aim));
+            play.duel.queued_aim = Some(rules::key_pitch(intent.aim, intent.digital_aim));
         }
         return;
     }
@@ -281,14 +281,14 @@ pub(super) fn pre_pitch(
         play.duel.pitch_queued = false;
         // An aim still held wins (he is adjusting); otherwise the pitch is
         // the one called when the queued press went down.
-        let held = rules::key_pitch_aim(intent.aim, intent.digital_aim);
-        let queued = play.duel.queued_aim.take().unwrap_or(Vec2::ZERO);
-        let aim = if held != Vec2::ZERO || intent.action {
+        let held = rules::key_pitch(intent.aim, intent.digital_aim);
+        let queued = play.duel.queued_aim.take();
+        let pitch = if intent.aim != Vec2::ZERO || intent.action {
             held
         } else {
-            queued
+            queued.unwrap_or(held)
         };
-        play.pitch.pending = Some((aim, rules::PitchKind::from_aim(aim)));
+        play.pitch.pending = Some(pitch);
         play.phase = Phase::WindUp;
         play.timer = Timer::from_seconds(AnimClip::WindUp.duration(), TimerMode::Once);
         play.pitch.crossing = None;

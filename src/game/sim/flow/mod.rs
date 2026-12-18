@@ -314,7 +314,7 @@ struct DuelState {
     /// window closed, with whatever was held *then* (usually nothing), so
     /// every pitch with a runner on came out a changeup down the middle
     /// (play test 2026-12-18).
-    queued_aim: Option<Vec2>,
+    queued_aim: Option<(Vec2, rules::PitchKind)>,
     /// A throw at a bag in the running game — a pickoff, or the catcher's
     /// throw on a steal — staged from release to tag.
     throw: Option<DuelThrow>,

@@ -289,6 +289,16 @@ fn a_touch_drag_with_a_little_drift_stays_the_pitch_it_meant() {
 }
 
 #[test]
+fn a_keys_fastball_is_called_up_and_thrown_at_the_letters() {
+    let (at, kind) = key_pitch(Vec2::new(0.0, 1.0), true);
+    assert_eq!(kind, PitchKind::Fastball);
+    assert_eq!(at, Vec2::new(0.0, KEY_FASTBALL_Y));
+    // A stick's aim is still the location and the call at once.
+    let stick = Vec2::new(0.0, 0.9);
+    assert_eq!(key_pitch(stick, false), (stick, PitchKind::Fastball));
+}
+
+#[test]
 fn a_stick_keeps_its_full_deflection() {
     // The waste pitch off the plate is a stick's to throw.
     let full = Vec2::new(-1.0, 0.0);

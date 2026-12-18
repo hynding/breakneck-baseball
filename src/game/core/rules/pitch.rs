@@ -134,6 +134,27 @@ pub fn key_pitch_aim(aim: Vec2, digital: bool) -> Vec2 {
     }
 }
 
+/// Where a key's fastball is aimed, as a fraction of full deflection up.
+/// At [`KEY_PITCH_AIM`] the ride carried it over the top of the zone: 3 of
+/// 3 taken key fastballs were balls in the 2026-12-18 replay. A key calls
+/// the pitch; this puts it at the letters, a strike.
+pub const KEY_FASTBALL_Y: f32 = 0.12;
+
+/// The pitch a held aim throws: where it is aimed and which pitch it is.
+/// A stick's aim is both at once ([`PitchKind::from_aim`]). A key's (or a
+/// touch stick's) aim only *calls* the pitch; the location is the measured
+/// one for that pitch ([`key_pitch_aim`], [`KEY_FASTBALL_Y`]).
+pub fn key_pitch(aim: Vec2, digital: bool) -> (Vec2, PitchKind) {
+    let called = key_pitch_aim(aim, digital);
+    let kind = PitchKind::from_aim(called);
+    let at = if digital && kind == PitchKind::Fastball {
+        Vec2::new(called.x, KEY_FASTBALL_Y)
+    } else {
+        called
+    };
+    (at, kind)
+}
+
 /// Full-deflection pitch aim in meters of lateral plate target. Named (like
 /// its spray sibling below) so an aim-authority retune edits a dial, not a
 /// bare literal — the two are coincidentally equal, NOT one convention: this
