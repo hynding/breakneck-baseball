@@ -62,6 +62,10 @@ fn front_yard_is_four_posts_with_pegging() {
     assert_eq!(f.fielder_positions.len(), 3); // + the pitcher = 4-player team
     assert!(f.peg_radius > 0.0);
     assert_eq!(f.scenery, Scenery::FrontYard);
+    // A softer ball: every contact grade leaves the bat slower.
+    let std = VariantId::Standard.rules();
+    assert!(r.batting.exit_perfect < std.batting.exit_perfect);
+    assert!(r.batting.exit_solid < std.batting.exit_solid);
 }
 
 #[test]

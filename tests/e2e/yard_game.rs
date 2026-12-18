@@ -16,7 +16,7 @@ use breakneck_baseball::game::rules::BattingOrder;
 use breakneck_baseball::game::variant::VariantId;
 use breakneck_baseball::game::{GameConfig, GameState, ScoreBoard};
 
-use common::{DriveGame, headless_app, run_until, start_game, tap_key};
+use common::{DriveGame, HeadlessConfig, headless_app_with, run_until, start_game, tap_key};
 
 const MAX_FRAMES: u64 = 400_000;
 
@@ -46,7 +46,12 @@ fn tally(mut banners: MessageReader<PlayBanner>, mut t: ResMut<YardTally>) {
 }
 
 fn play_yard_game(offset_frames: u32) -> (YardTally, u32, u32) {
-    let mut app = headless_app();
+    // Single-threaded without skeletal sampling, as the balance sim plays.
+    let mut app = headless_app_with(HeadlessConfig {
+        single_threaded: true,
+        skip_skeletal_sampling: true,
+        ..Default::default()
+    });
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
         std::time::Duration::from_secs_f64(1.0 / 100.0),
     ));

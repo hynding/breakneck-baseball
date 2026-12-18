@@ -442,6 +442,26 @@ pub fn resolve_peg(
     {
         n += 1;
     }
+    // He runs for every post a throw *there* can't beat — but a throw at
+    // *him* can be quicker than a throw to the post (a fielder beside the
+    // fence pegs him mid-leg). The first leg he can be hit on cuts him
+    // down, with the runners ahead keeping the posts he had taken.
+    for j in 1..n {
+        let leg = RunLeg {
+            from: Some(j - 1),
+            to: j,
+            start: reaches(j),
+            speed: batter.speed,
+        };
+        if let Some(aim) = peg_intercept(pos, release, &leg, field, rules) {
+            return PegPlay {
+                outcome: Outcome::Out(OutKind::Stretching { advanced: j as u32 }),
+                base: j,
+                aim,
+                peg: true,
+            };
+        }
+    }
     PegPlay {
         outcome: Outcome::Hit(n as u32),
         base: n - 1,

@@ -496,6 +496,13 @@ impl VariantId {
                 if let Some(v) = o.steal_window_secs {
                     rules.counts.steal_window_secs = v;
                 }
+                if let Some(v) = o.throw_transfer_secs {
+                    rules.pace.throw_transfer_secs = v;
+                }
+                if let Some(v) = o.exit_scale {
+                    rules.batting.exit_solid *= v;
+                    rules.batting.exit_perfect *= v;
+                }
                 rules
             }
         }

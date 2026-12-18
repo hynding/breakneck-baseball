@@ -91,5 +91,14 @@ fn a_car_knocks_a_fielder_down_and_he_gets_back_up() {
         "his rig shows again"
     );
     let mut parts = app.world_mut().query::<&RagdollPart>();
-    assert_eq!(parts.iter(app.world()).count(), 0, "the ragdoll is gone");
+    // (The same car may have gone on to bowl over the next fielder down
+    // the street; only his own stand-in has to be gone.)
+    assert_eq!(
+        parts
+            .iter(app.world())
+            .filter(|p| p.player == victim)
+            .count(),
+        0,
+        "his ragdoll is gone"
+    );
 }

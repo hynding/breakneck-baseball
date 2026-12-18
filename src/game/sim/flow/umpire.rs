@@ -267,6 +267,8 @@ impl<'a, 'w> Umpire<'a, 'w> {
                         OutKind::Pop => "POP OUT",
                         OutKind::FoulPop => "FOUL POP OUT",
                         OutKind::Pegged => "PEGGED!",
+                        // In the yard, cut down rounding a post = hit by the ball.
+                        OutKind::Stretching { .. } if self.rules.counts.peg_outs => "PEGGED!",
                         OutKind::Stretching { .. } => "OUT STRETCHING!",
                     }
                 };
@@ -287,13 +289,16 @@ impl<'a, 'w> Umpire<'a, 'w> {
             Outcome::FieldersChoice { out_base } => {
                 let play =
                     rules::apply_fielders_choice(self.score, self.bases, self.rules, out_base);
-                if play.runs > 0 {
-                    self.announce_scoring(
-                        format!("FIELDER'S CHOICE  +{}", play.runs),
-                        BannerTone::Bad,
-                    );
+                // In the yard the lead runner was hit with the ball.
+                let label = if self.rules.counts.peg_outs {
+                    "PEGGED!"
                 } else {
-                    self.announce_out("FIELDER'S CHOICE", BannerTone::Bad, before);
+                    "FIELDER'S CHOICE"
+                };
+                if play.runs > 0 {
+                    self.announce_scoring(format!("{label}  +{}", play.runs), BannerTone::Bad);
+                } else {
+                    self.announce_out(label, BannerTone::Bad, before);
                 }
             }
             Outcome::Hit(n) => {

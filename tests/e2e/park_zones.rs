@@ -68,21 +68,19 @@ fn the_ball_hits_the_houses_the_zones_call_home_runs() {
 }
 
 #[test]
-fn the_picket_fence_and_its_posts_stop_the_ball_too() {
+fn the_ball_slips_through_the_pickets_but_not_the_posts() {
     let mut app = front_yard_game();
-    // Knee-high across the yard toward the far fence (z 13).
-    let toi =
-        ray(&mut app, Vec3::new(-4.0, 0.5, 5.0), Vec3::Z, 20.0).expect("the far fence is solid");
-    assert!((toi - 7.94).abs() < 0.05, "fence face at z={}", 5.0 + toi);
-    // Over the fence's 1 m top, nothing until the street.
+    // Knee-high across the yard toward the far fence (z 13): a ball fits
+    // between the pickets, so the yard's fence is scenery, not a wall —
+    // pitches come in through it and grounders roll out through it.
     assert_eq!(
-        ray(&mut app, Vec3::new(-4.0, 1.2, 5.0), Vec3::Z, 20.0),
+        ray(&mut app, Vec3::new(-4.0, 0.5, 5.0), Vec3::Z, 15.0),
         None,
-        "a liner clears the pickets"
+        "the pickets let the ball through"
     );
-    // The home post, at head height above the pickets.
-    let toi = ray(&mut app, Vec3::new(3.0, 1.2, 3.0), Vec3::NEG_Z, 10.0)
-        .expect("the home post stands above the fence");
+    // The home post is solid, pickets height and above.
+    let toi =
+        ray(&mut app, Vec3::new(3.0, 1.2, 3.0), Vec3::NEG_Z, 10.0).expect("the home post is solid");
     assert!((toi - 3.92).abs() < 0.05, "post face at z={}", 3.0 - toi);
 }
 

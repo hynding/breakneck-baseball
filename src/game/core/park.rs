@@ -285,6 +285,15 @@ pub struct RuleOverrides {
     pub peg_range_m: Option<f32>,
     #[serde(default)]
     pub steal_window_secs: Option<f32>,
+    /// Scales the exit speed of every contact grade (`exit_solid`,
+    /// `exit_perfect`): a yard plays a softer ball off a lighter bat, so
+    /// its houses are a poke, not a routine fly, away.
+    #[serde(default)]
+    pub exit_scale: Option<f32>,
+    /// Glove-to-release time of every throw (`PaceTuning::throw_transfer_secs`):
+    /// a peg is a snap toss, not a crow-hop.
+    #[serde(default)]
+    pub throw_transfer_secs: Option<f32>,
 }
 
 /// A park defined in a `.ron` file (`src/game/core/parks/`): its menu name,

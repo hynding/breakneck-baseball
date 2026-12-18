@@ -18,6 +18,10 @@ ParkFile(
         peg_range_m: Some(24.0),
         // No leading off a post in the yard.
         steal_window_secs: Some(0.0),
+        // A softer ball off a lighter bat: the houses take a barrel.
+        exit_scale: Some(0.65),
+        // A peg is a snap toss from where the ball was picked up.
+        throw_transfer_secs: Some(0.25),
     ),
     field: (
         base_positions: [(-10.00, 0.00, -1.00), (-10.00, 0.00, 13.00), (3.00, 0.00, 13.00)],
@@ -87,10 +91,10 @@ ParkFile(
         Block(name: "our front door", at: (0.00, 0.00, -12.90), size: (1.40, 2.40, 0.20), color: (0.30, 0.34, 0.42), zone: None),
         Block(name: "our left window", at: (-4.00, 1.90, -12.90), size: (2.00, 1.40, 0.20), color: (0.30, 0.34, 0.42), zone: None),
         Block(name: "our right window", at: (4.00, 1.90, -12.90), size: (2.00, 1.40, 0.20), color: (0.30, 0.34, 0.42), zone: None),
-        PicketFence(name: "near fence", from: (3.00, -1.00), to: (-10.00, -1.00), height: 1.0, zone: Some(InPlay)),
-        PicketFence(name: "right fence", from: (-10.00, -1.00), to: (-10.00, 13.00), height: 1.0, zone: Some(InPlay)),
-        PicketFence(name: "far fence", from: (-10.00, 13.00), to: (3.00, 13.00), height: 1.0, zone: Some(InPlay)),
-        PicketFence(name: "left fence", from: (3.00, 13.00), to: (3.00, -1.00), height: 1.0, zone: Some(InPlay)),
+        PicketFence(name: "near fence", from: (3.00, -1.00), to: (-10.00, -1.00), height: 1.0, zone: None),
+        PicketFence(name: "right fence", from: (-10.00, -1.00), to: (-10.00, 13.00), height: 1.0, zone: None),
+        PicketFence(name: "far fence", from: (-10.00, 13.00), to: (3.00, 13.00), height: 1.0, zone: None),
+        PicketFence(name: "left fence", from: (3.00, 13.00), to: (3.00, -1.00), height: 1.0, zone: None),
         Post(name: "first post", at: (-10.00, -1.00), height: 1.3, zone: Some(InPlay)),
         Post(name: "second post", at: (-10.00, 13.00), height: 1.3, zone: Some(InPlay)),
         Post(name: "third post", at: (3.00, 13.00), height: 1.3, zone: Some(InPlay)),

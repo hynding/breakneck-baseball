@@ -856,11 +856,8 @@ fn a_slow_gather_lets_the_batter_reach_his_post() {
         &field,
         &rules,
     );
-    assert!(
-        matches!(play.outcome, Outcome::Hit(n) if n >= 1),
-        "{play:?}"
-    );
-    assert!(!play.peg);
+    // Safe at first; whatever happens rounding it is another leg.
+    assert_ne!(play.outcome, Outcome::Out(OutKind::Pegged), "{play:?}");
 }
 
 #[test]
@@ -919,4 +916,29 @@ fn peg_mode_routes_the_thrown_call_through_the_peg() {
         );
         assert_eq!(thrown, peg);
     }
+}
+
+#[test]
+fn a_fielder_beside_the_fence_pegs_the_batter_between_posts() {
+    let (field, rules) = yard();
+    // Just outside the right fence, level with the first-to-second leg: a
+    // gather late enough that a throw to the next post can't beat him can
+    // still be quick enough that a throw *at* him, mid-leg, does.
+    let pos = Vec3::new(-14.0, 0.0, 6.0);
+    let stretched = (0..80)
+        .map(|i| resolve_peg(pos, i as f32 * 0.1, &Bases::new(3), false, &field, &rules))
+        .find(|p| matches!(p.outcome, Outcome::Out(OutKind::Stretching { .. })))
+        .expect("some gather pegs him rounding a post");
+    assert!(stretched.peg);
+    let Outcome::Out(OutKind::Stretching { advanced }) = stretched.outcome else {
+        unreachable!()
+    };
+    // Hit on the leg he was running, off both posts.
+    let (from, to) = (
+        field.bag(advanced as usize - 1),
+        field.bag(advanced as usize),
+    );
+    let along = (stretched.aim - from).length() + (to - stretched.aim).length();
+    assert!((along - from.distance(to)).abs() < 0.05, "{stretched:?}");
+    assert!(stretched.aim.distance(from) > 0.5 && stretched.aim.distance(to) > 0.5);
 }
