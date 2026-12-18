@@ -28,6 +28,7 @@ const GAMEPLAY: &[&str] = &[
     "::sim::ball",
     "::sim::batting",
     "::sim::ai",
+    "::sim::traffic",
     "::sim::director",
     "::meta::input",
     // The touch translator feeds `Intents` like any device — its Update

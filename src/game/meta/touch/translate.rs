@@ -294,6 +294,10 @@ pub fn read_touch(
         drive_primary(&frame, &touches, &mut gestures, &mut next, tap_aimed);
         adopt_orphan_stick(&frame, &touches, &mut gestures);
 
+        // The virtual stick is about a thumb's width across (47 px on a 390 px
+        // phone): nobody holds a partial deflection on it, so its aim is read
+        // like a key's (play test 2026-12-18: 2 touch sliders, 2 hit batsmen).
+        next.digital_aim = next.aim != Vec2::ZERO;
         next
     };
     out.set_if_neq(TouchIntent(next));

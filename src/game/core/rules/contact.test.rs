@@ -484,9 +484,13 @@ fn front_yard_fly_into_the_house_across_the_street_is_a_home_run() {
     let field = crate::game::variant::VariantId::FrontYard.field();
     // Straightaway, rising gently: sweep the speed until the flight first
     // reaches the house row across the street (z 40–48).
+    // (Slower flights come down on the yard's picket fence first.)
     let trace = (20..80)
         .map(|s| yard_flight(s as f32 * 0.5, 15.0, 0.0))
-        .find(|t| t.hit.is_some())
+        .find(|t| {
+            t.hit
+                .is_some_and(|h| field.zones[h.zone].name.starts_with("house"))
+        })
         .expect("some speed reaches the houses");
     let hit = trace.hit.unwrap();
     let zone = &field.zones[hit.zone];
@@ -552,4 +556,16 @@ fn front_yard_house_in_foul_ground_is_not_a_home_run() {
         classify_flight(&trace, &field),
         ContactKind::Live { fair: false }
     );
+}
+
+#[test]
+fn a_runner_on_third_reads_a_fly_from_the_bag() {
+    // On third (one bag from home) a ball in the air means back to the bag.
+    assert_eq!(read_depth(1, ContactClass::CatchableFly), 0.0);
+    // On second he comes off, but not halfway; on first he goes halfway.
+    let second = read_depth(2, ContactClass::CatchableFly);
+    assert!(second > 0.0 && second < 0.5, "{second}");
+    assert_eq!(read_depth(3, ContactClass::CatchableFly), 0.5);
+    // A ground ball is read from halfway whatever the bag.
+    assert_eq!(read_depth(1, ContactClass::Grounder), 0.5);
 }

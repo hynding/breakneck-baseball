@@ -37,7 +37,7 @@ the device you last used.
 | Input | P1 keyboard | P2 keyboard | Gamepad |
 |---|---|---|---|
 | Aim | `WASD` | Arrow keys | Left stick / D-pad |
-| Action (pitch / swing) | `Space` | `Right Ctrl` | South button (A / ✕) |
+| Action (pitch / swing) | `Space` | `Right Ctrl` or `Right Option/Alt` | South button (A / ✕) |
 | Running game (pickoff / steal) | `E` | `Right Shift` | East button (B / ○) |
 | Camera framing | `V` (cycles four duel views) | — | — |
 | Pause / substitution board | `Esc` | `Esc` | Start |
@@ -45,7 +45,11 @@ the device you last used.
 **Pitching** — hold an aim direction and press action to release. The dominant
 aim axis picks the pitch: up = fastball, down = curveball, left = slider,
 right = sinker, neutral = changeup. Aim keeps steering location too, so
-aiming high *means* throwing the heater upstairs.
+aiming high *means* throwing the heater upstairs. A key or a touch drag calls the pitch and throws it to
+the edge of the zone; a stick at full tilt throws it off the plate (the waste
+pitch, and inside, the hit batter). From the behind-the-pitcher view left and
+right trade pitches, because aim stays screen-relative; the on-screen legend
+always shows what each side throws.
 
 **Batting** — time the swing with action; aim pulls the ball (pull / center /
 opposite field).
@@ -126,8 +130,8 @@ real-world baseball reference data (with sources) in `docs/BASEBALL.md`.
 
 | Crate | Role |
 |---|---|
-| `bevy` 0.15 | Game engine (ECS, windowing, wgpu rendering, audio, input) |
-| `bevy_rapier3d` 0.28 | 3-D rigid-body physics (pitches, hits, caroms) |
+| `bevy` 0.18 | Game engine (ECS, windowing, wgpu rendering, audio, input) |
+| `bevy_rapier3d` 0.33 | 3-D rigid-body physics (pitches, hits, caroms) |
 
 ## License
 

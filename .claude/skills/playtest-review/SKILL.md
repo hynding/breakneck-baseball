@@ -5,6 +5,9 @@ description: Use when asked to "review the game", "what should I work on next", 
 
 # Playtest Review
 
+> Asked to *play test* or QA the game (is it right, does it play like baseball)? That is the
+> `playtester` skill, which uses this one for the looks rubric only.
+
 Produces the user's work queue: a ranked, severity-tagged findings list in `TODO.md`. Not a
 code review — this evaluates what a player *sees*. Findings point at the owning module; bugs
 found along the way are filed, never fixed mid-review.

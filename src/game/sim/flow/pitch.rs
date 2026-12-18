@@ -230,6 +230,7 @@ pub(super) fn pre_pitch(
         Umpire::new(&mut score, &mut bases, &rules_res, &mut banner).intentional_walk();
         order.advance(batter);
         play.duel.pitch_queued = false;
+        play.duel.queued_aim = None;
         lead.lead_m = rules::LEAD_NORMAL_M;
         lead.extended = false;
         lead.called = false;
@@ -253,6 +254,7 @@ pub(super) fn pre_pitch(
             !rules::pickoff_beats_runner(lead.lead_m),
         ));
         play.duel.pitch_queued = false;
+        play.duel.queued_aim = None;
         return;
     }
 
@@ -265,6 +267,7 @@ pub(super) fn pre_pitch(
         // thrown the moment the window closes — never swallowed.
         if intent.action {
             play.duel.pitch_queued = true;
+            play.duel.queued_aim = Some(rules::key_pitch(intent.aim, intent.digital_aim));
         }
         return;
     }
@@ -276,7 +279,16 @@ pub(super) fn pre_pitch(
 
     if intent.action || play.duel.pitch_queued {
         play.duel.pitch_queued = false;
-        play.pitch.pending = Some((intent.aim, rules::PitchKind::from_aim(intent.aim)));
+        // An aim still held wins (he is adjusting); otherwise the pitch is
+        // the one called when the queued press went down.
+        let held = rules::key_pitch(intent.aim, intent.digital_aim);
+        let queued = play.duel.queued_aim.take();
+        let pitch = if intent.aim != Vec2::ZERO || intent.action {
+            held
+        } else {
+            queued.unwrap_or(held)
+        };
+        play.pitch.pending = Some(pitch);
         play.phase = Phase::WindUp;
         play.timer = Timer::from_seconds(AnimClip::WindUp.duration(), TimerMode::Once);
         play.pitch.crossing = None;
@@ -434,6 +446,7 @@ pub(super) fn wind_up(
         play.duel.jump_lead_m = lead.lead_m;
         // The catcher's arm for the steal race: the fielder stationed behind
         // the plate (z < 0); a park without one throws an average arm.
+        play.duel.no_catcher = !field.fielder_positions.iter().any(|spot| spot.z < 0.0);
         play.duel.catcher_arm = field
             .fielder_positions
             .iter()
@@ -753,7 +766,7 @@ fn judge_take(
 /// the runners are already moving up. `false` (nothing happens) with the
 /// bases empty, or once the call ended the half-inning.
 fn got_away(cross: Vec2, play: &mut Play, ump: &mut Umpire) -> bool {
-    if !rules::gets_by_catcher(cross) || !ump.runners_aboard() {
+    if play.duel.no_catcher || !rules::gets_by_catcher(cross) || !ump.runners_aboard() {
         return false;
     }
     ump.wild_pitch();
@@ -773,7 +786,8 @@ fn judge_whiff(
 ) -> ResultBeat {
     // Swinging through a pitch in the dirt with first base open: the
     // catcher can't hold strike three and the batter runs.
-    let dropped = rules::drops_third_strike(cross, ump.bases_occupied(0));
+    // No catcher, no dropped third (the yard).
+    let dropped = !play.duel.no_catcher && rules::drops_third_strike(cross, ump.bases_occupied(0));
     let call = ump.add_strike(true, dropped);
     play.pitch.last_strike_call = Some(call);
     // The catcher gloves everything except the strike three that got away

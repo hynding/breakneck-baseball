@@ -160,7 +160,12 @@ pub(super) fn resolve_live_play(
         let pos = ball_q.single().map(|t| t.translation).unwrap_or(Vec3::ZERO);
         let t = time.elapsed_secs() - play.live.contact_at;
         resolution = Some(if rules::is_fair(pos, &field) {
-            Some(rules::resolve_gathered(pos, t, &bases, &field, &rules_res))
+            Some(if rules_res.counts.peg_outs {
+                // Yard rules: the same peg race a throw would have run.
+                rules::resolve_peg(pos, t, &bases, play.runners_going(), &field, &rules_res).outcome
+            } else {
+                rules::resolve_gathered(pos, t, &bases, &field, &rules_res)
+            })
         } else {
             None
         });

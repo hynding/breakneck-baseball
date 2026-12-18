@@ -228,6 +228,30 @@ gamble band). The
 runner on second still takes third on a deep fly (`TAG_UP_MIN_DIST`) when the
 runner ahead has left the bag.
 
+**Where a runner reads a fly from.** "Halfway" is the runner on first. The
+runner on third does not come down the line on a ball in the air: "If it's a
+fly ball, then you need to return to third to tag up", and on any ball hit in
+the air he "should start back towards third base" (QC Baseball, *Tagging up*).
+The runner on second tags only when he is sure of the catch and the base;
+otherwise he comes "off the bag" only as far as he can get back from, and the
+runner on first "in most cases ... will not tag up" (same page). The game
+(`rules::read_depth`) reads a fly from the bag at third, a third of the way
+from second and halfway from first.
+
+**Sliding.** A slide is for a bag the runner has to stop on while a fielder
+is waiting with the ball: it gets him under the tag and keeps him from
+overrunning the base, and a pop-up slide "ensures that the runner touches the
+base and elevates him to an upright posture" to keep going on a mistake
+(Wikipedia, *Base running*). There is no reason to slide when no throw is
+coming, so a runner who takes a base uncontested goes in standing. The
+batter-runner may overrun first base without being put out as long as he
+returns directly (OBR 5.09(b)(4) exception), so he runs through the bag,
+which is faster than sliding: "run through first base" and do not slide there
+except to avoid a tag on an off-line throw (Baseball Training World). Home
+may be overrun too, but a play at the plate is a tag, so he slides. The game
+(`runner::slides_into`) slides only when a throw has gone to that bag, the
+runner stops there, and he is not the batter running out a ball to first.
+
 **Force play:** "When a runner is bumped over to the next base by the advancing
 batter or by another runner who was bumped by the advancing batter, that runner
 is considered to have been forced to advance." The batter-runner always forces
@@ -235,6 +259,52 @@ first base, and the force extends up the bases as long as they are continuously
 occupied behind the lead runner (`rules::is_forced`). With two outs a force out
 ends the inning the instant it is recorded, so no run scores on the play
 (Baseball Rules Academy).
+
+## Leads (Wharton lead-distance study, 2024 MLB tracking data)
+
+A runner on first takes a **primary lead** of about 10.5 to 11.5 ft (3.2 to
+3.5 m) while the pitcher holds the ball, and a **secondary lead**, a couple of
+shuffles more, as the pitch is delivered; he gives it back if the batter
+takes. A runner on second is not held and leads further. A runner on third
+leads short and in foul ground. Every runner leads, not only the one who
+might steal.
+
+The game's normal lead is 3.3 m (`rules::LEAD_NORMAL_M`), stretched to at most
+5.6 m in the pre-pitch duel, with the pickoff line at 4.7 m
+(`rules::safe_lead_m`). The secondary lead is 2.0 m, the runner on second
+shows 1.5 m more than the one on first, and the lead off third is 2.5 m
+(`rules::shown_lead_m`). Until 2026-12-18 the normal lead was 2.2 m; the
+whole scale moved out 1.1 m together and the runner's start-up time
+(`RUNNER_OVERHEAD_SECS`) took up the difference, so the steal race from a
+normal lead is still 3.38 s.
+
+## Backing up and the pitcher's job (coaching conventions)
+
+Nobody on defense stands still on a ball in play. One fielder takes the ball,
+one covers each bag, and everybody left gets behind a bag in line with the
+throw that is likely to come there, far enough back to stop an overthrow:
+
+- The first baseman covers first on every ground ball; the right fielder
+  backs up first on grounders to the left side, the left fielder backs up
+  grounders hit to the left side and the centre fielder those hit to short
+  or second (Prescott HS, *Defensive Responsibilities*).
+- On a ball to the outfield with a runner aboard, the third baseman has
+  third, a middle infielder is the cutoff man and the other has second, the
+  far outfielder backs up the bag the throw is going to, and the pitcher
+  backs up third or home (The Ole Ballgame, *Relay and cutoff
+  responsibilities*).
+- The pitcher is a fielder once the ball is hit: he breaks toward first on
+  anything hit to his left, because he covers the bag when the first baseman
+  has to field the ball (same sources).
+
+The game gives the chase to the fielder who gets there first, a cover man to
+every bag, one trailer behind the ball, and sends whoever is left to a spot
+about 9 m behind a bag on the throw's line (`fielding::bag_backup_spot`):
+first, then second, on a grounder; second, then third, on a ball to the
+outfield. The pitcher comes about 7 m off the rubber (`fielding::pitcher_break`)
+and is back before the next batter is set. Backups are positioning only so
+far: a throwing error does sail past the bag, but the call is the rules' and
+nobody is yet scripted to run the ball down from the backup spot.
 
 ## Pitch mix by count (RotoWire usage tables; FanGraphs)
 
@@ -306,7 +376,7 @@ movement:
 | Pitcher, first move → catcher's glove ("time to plate") | 1.3 s good, 1.5 s+ slow | 0.92 s move + flight at the pitch's own speed: fastball 1.36 s, changeup 1.49 s |
 | Catcher's pop time to second (glove to the fielder's glove) | ~2.0 s average, 1.85 s elite | 0.7 s exchange + 38.8 m at 29.8 m/s = 2.00 s |
 | Pop time to third | ~1.6–1.7 s | same arm over 27.4 m = 1.62 s |
-| Runner, first move → second base | ~3.3–3.5 s average, ~3.1 s elite | 0.30 s overhead + (27.4 m − lead) at 8.2 m/s; 3.38 s from a normal lead |
+| Runner, first move → second base | ~3.3–3.5 s average, ~3.1 s elite | 0.43 s overhead + (27.4 m − lead) at 8.2 m/s; 3.38 s from a normal 3.3 m lead |
 | Sprint speed | ~27 ft/s (8.2 m/s) MLB average | `RUNNER_SPRINT_SPEED` |
 
 The coaches' "3.3 rule": a battery whose time to plate plus pop time is
@@ -325,7 +395,7 @@ further is caught (`rules::attempt_pickoff` races `PICKOFF_THROW_SECS` against
 twenty team-games (~0.05 per team per 9), and fewer since the 2023
 disengagement limit — because runners lead out to the line they can get back
 from and no further; pitchers throw over far more often than they get anyone.
-The CPU runner models that by stretching to `rules::safe_lead_m` (3.6 m) and
+The CPU runner models that by stretching to `rules::safe_lead_m` (4.7 m) and
 only occasionally misjudging it.
 
 ## Player ratings (FanGraphs, Statcast sprint speed)
@@ -596,3 +666,9 @@ CLAUDE.md's architecture notes for how each maps.
 - [MLB.com — Third time through the order penalty](https://www.mlb.com/glossary/miscellaneous/third-time-through-the-order-penalty)
 - [Baseball-Reference — MLB league batting year-by-year averages](https://www.baseball-reference.com/leagues/majors/bat.shtml)
 - [MLB.com — Official Baseball Rules](https://www.mlb.com/official-information/official-rules)
+- [QC Baseball — Baserunning: tagging up](http://www.qcbaseball.com/skills/baserunning-tagging-up.aspx) (runner on third returns to tag on any fly)
+- [Wikipedia — Base running](https://en.wikipedia.org/wiki/Base_running) (slides)
+- [The Ole Ballgame — Relay and cutoff responsibilities](https://www.theoleballgame.com/relay-and-cutoff-responsibilities.html)
+- Prescott High School — Defensive Responsibilities (PDF, prescott.k12.wi.us)
+- [Wharton Sports Analytics — Optimization of lead distances (Moneyball 2025)](https://wsb.wharton.upenn.edu/wp-content/uploads/2025/09/Optimization-of-Lead-Distances_-Moneyball-2025.pdf)
+- [MLB.com glossary — Lead Distance](https://www.mlb.com/glossary/statcast/lead-distance)

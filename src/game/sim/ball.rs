@@ -215,11 +215,20 @@ fn spawn_ball(
 /// marking it as in-flight.
 fn apply_pitch(
     mut events: MessageReader<PitchEvent>,
-    mut query: Query<(Entity, &mut Velocity), With<Baseball>>,
+    mut query: Query<(Entity, &mut Velocity, &mut Transform), With<Baseball>>,
+    field: Res<FieldSpec>,
     mut commands: Commands,
 ) {
     for event in events.read() {
-        for (entity, mut vel) in &mut query {
+        for (entity, mut vel, mut tf) in &mut query {
+            // The release is solved from the rubber's reset spot; a park
+            // without a mound (the yard's sidewalk) lets the waiting ball
+            // drop to the ground, so put it back in the hand first. On a
+            // mound it is already there and is left untouched.
+            let release = crate::game::rules::mound_reset_pos(field.pitch_distance);
+            if tf.translation.distance(release) > 0.05 {
+                tf.translation = release;
+            }
             vel.linvel = event.velocity;
             vel.angvel = event.spin;
             commands.entity(entity).insert(InFlight).remove::<Batted>();

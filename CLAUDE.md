@@ -113,6 +113,7 @@ Loaded on trigger from `.claude/skills/`; each SKILL.md says when.
 - `verify-change` — routes what-you-touched to the checks/tests to run, with durations. Load before committing or claiming "done".
 - `tune-balance` — the dial → `balance_sim` → bands loop; bands in its `reference/bands.md`. Load before touching any `Ruleset` window/multiplier/spread.
 - `playtest-review` — moment list + rubric producing a ranked TODO.md work queue. Load for "review the game" / "what should I work on next".
+- `playtester` — the QA lead's whole loop: machine rule audit, play every mode in a real browser (desktop and phone size), fix the obvious, replay to prove it; baseball checklist and the last report in its `reference/`. Load for "play test", "QA the modes", "does it play like baseball".
 - `production-readiness` — web-first ship audit; checklist in its `reference/checklist.md`. Load before a release.
 - `bevy-perf` — Bevy performance practice (ECS, change detection, Rapier, wasm limits; written against 0.15, the crate is on 0.18). Load for "slow"/"stutter"/"optimize".
 - `coach` — the always-on expectation checker: what it checks, tolerances, reading `CoachReport`, adding a check. Load when players misbehave or before touching `sim/fielding.rs`, `sim/runner.rs`, `sim/flow/`.

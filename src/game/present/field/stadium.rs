@@ -5,9 +5,10 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
 use crate::game::GameplayEntity;
+use crate::game::park::Prop;
 use crate::game::rules;
 use crate::game::theme::FieldTheme;
-use crate::game::variant::{FRONT_YARD_HEDGES, FRONT_YARD_HOUSES, FieldSpec};
+use crate::game::variant::FieldSpec;
 
 use super::{FieldSurfaces, HALF_DIAGONAL};
 
@@ -262,140 +263,135 @@ pub(super) fn spawn_front_yard(
         ));
     };
 
-    // The street runs the whole block, flanked by sidewalks.
+    // The street runs the whole block, flanked by sidewalks — along the
+    // park's road when it has one.
+    let street_z = field.road.map_or(26.0, |r| r.z);
     let asphalt = Color::srgb(0.32, 0.32, 0.34);
     let concrete = Color::srgb(0.62, 0.62, 0.60);
     flat(
         Vec2::new(300.0, 8.0),
-        Vec3::new(0.0, STREET_DECAL_Y, 26.0),
+        Vec3::new(0.0, STREET_DECAL_Y, street_z),
         asphalt,
     );
     flat(
         Vec2::new(300.0, 0.3),
-        Vec3::new(0.0, CENTERLINE_DECAL_Y, 26.0),
+        Vec3::new(0.0, CENTERLINE_DECAL_Y, street_z),
         Color::srgb(0.85, 0.75, 0.2), // painted centre line
     );
     flat(
         Vec2::new(300.0, 2.0),
-        Vec3::new(0.0, STREET_DECAL_Y, 21.0),
+        Vec3::new(0.0, STREET_DECAL_Y, street_z - 5.0),
         concrete,
     );
     flat(
         Vec2::new(300.0, 2.0),
-        Vec3::new(0.0, STREET_DECAL_Y, 31.0),
+        Vec3::new(0.0, STREET_DECAL_Y, street_z + 5.0),
         concrete,
     );
-
-    let mut block = |size: Vec3, pos: Vec3, color: Color| {
-        commands.spawn((
-            GameplayEntity,
-            Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: color,
-                perceptual_roughness: 0.9,
-                ..default()
-            })),
-            Transform::from_translation(pos),
-        ));
-    };
-
-    // Our house behind home plate, with a door and windows facing the yard.
-    // Kept behind z = -12.5 so the broadcast camera (eye z = -12) never looks
-    // through it.
-    let siding = Color::srgb(0.78, 0.72, 0.58);
-    let neighbour = Color::srgb(0.62, 0.68, 0.74);
-    let roof = Color::srgb(0.35, 0.22, 0.18);
-    let trim = Color::srgb(0.30, 0.34, 0.42);
-    // The houses come from the variant's layout table, which also makes
-    // their zones and colliders (`variant::front_yard_zones`), so the boxes
-    // drawn here are exactly the boxes the ball hits.
-    for h in FRONT_YARD_HOUSES {
-        let paint = if h.neighbour_paint { neighbour } else { siding };
-        block(h.walls, Vec3::new(h.x, h.walls.y / 2.0, h.z), paint);
-        block(h.roof, Vec3::new(h.x, h.roof_y, h.z), roof);
-    }
-    // Our house behind home plate gets a door and windows facing the yard.
-    let ours = FRONT_YARD_HOUSES[0];
-    let face = ours.z + ours.walls.z / 2.0 + 0.1;
-    block(Vec3::new(1.4, 2.4, 0.2), Vec3::new(0.0, 1.2, face), trim); // door
-    block(Vec3::new(2.0, 1.4, 0.2), Vec3::new(-4.0, 2.6, face), trim); // window
-    block(Vec3::new(2.0, 1.4, 0.2), Vec3::new(4.0, 2.6, face), trim); // window
-
-    let hedge = Color::srgb(0.13, 0.35, 0.13);
-    for (center, size) in FRONT_YARD_HEDGES {
-        block(size, center, hedge);
-    }
-
-    spawn_front_yard_dressing(commands, meshes, materials);
 }
 
-/// Street trees between and behind the houses across the road, one in each
-/// back corner of our lot, and white picket fences on the far lot lines. Every
-/// piece shares one mesh and material per kind, so Bevy batches them into a
-/// handful of draws. Visual only, like the rest of the yard.
-fn spawn_front_yard_dressing(
+// ── Props ─────────────────────────────────────────────────────────────────────
+
+/// Draws the park file's props (`game::park::Prop`): houses and doors as
+/// painted boxes, picket fences, the yard's corner posts, street trees. Their
+/// colliders come from their zones (`spawn_zone_colliders`), so nothing here
+/// is physical. The stadium has none.
+pub(super) fn spawn_props(
     commands: &mut Commands,
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>,
+    field: &FieldSpec,
 ) {
+    if field.props.is_empty() {
+        return;
+    }
     let matte = |color: Color| StandardMaterial {
         base_color: color,
-        perceptual_roughness: 1.0,
+        perceptual_roughness: 0.9,
         ..default()
     };
+    let white = materials.add(matte(Color::srgb(0.93, 0.93, 0.89)));
+    let picket_mesh = meshes.add(Cuboid::new(0.08, 1.0, 0.04));
     let trunk_mesh = meshes.add(Cylinder::new(0.25, 3.0));
     let canopy_mesh = meshes.add(Sphere::new(2.4).mesh().ico(2).expect("ico 2 is valid"));
     let trunk_mat = materials.add(matte(Color::srgb(0.33, 0.24, 0.16)));
     let canopy_mat = materials.add(matte(Color::srgb(0.16, 0.38, 0.14)));
-    // Between the houses across the street, and our back corners.
-    for (x, z, scale) in [
-        (-33.0, 40.0, 1.1),
-        (-11.0, 53.0, 1.0),
-        (11.0, 53.0, 0.9),
-        (33.0, 40.0, 1.15),
-        (-20.0, -11.0, 1.2),
-        (20.0, -11.0, 1.05),
-    ] {
-        commands.spawn((
-            GameplayEntity,
-            Mesh3d(trunk_mesh.clone()),
-            MeshMaterial3d(trunk_mat.clone()),
-            Transform::from_xyz(x, 1.5 * scale, z).with_scale(Vec3::splat(scale)),
-        ));
-        commands.spawn((
-            GameplayEntity,
-            Mesh3d(canopy_mesh.clone()),
-            MeshMaterial3d(canopy_mat.clone()),
-            Transform::from_xyz(x, 4.6 * scale, z).with_scale(Vec3::new(
-                scale,
-                scale * 0.85,
-                scale,
-            )),
-        ));
-    }
-
-    // Picket fences on the outer lot lines of the yards across the street,
-    // from the sidewalk back to the houses (the inner lines are in play).
-    // One picket every 0.3 m.
-    let picket_mesh = meshes.add(Cuboid::new(0.08, 1.0, 0.04));
-    let rail_mesh = meshes.add(Cuboid::new(0.04, 0.06, 7.0));
-    let white = materials.add(matte(Color::srgb(0.92, 0.92, 0.88)));
-    for x in [-33.0, 33.0] {
-        for y in [0.35, 0.8] {
-            commands.spawn((
-                GameplayEntity,
-                Mesh3d(rail_mesh.clone()),
-                MeshMaterial3d(white.clone()),
-                Transform::from_xyz(x, y, 36.0),
-            ));
-        }
-        for i in 0..24 {
-            commands.spawn((
-                GameplayEntity,
-                Mesh3d(picket_mesh.clone()),
-                MeshMaterial3d(white.clone()),
-                Transform::from_xyz(x, 0.5, 32.55 + i as f32 * 0.3),
-            ));
+    for prop in &field.props {
+        match prop {
+            Prop::Block {
+                at, size, color, ..
+            } => {
+                commands.spawn((
+                    GameplayEntity,
+                    Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
+                    MeshMaterial3d(materials.add(matte(Color::srgb(color.0, color.1, color.2)))),
+                    Transform::from_translation(*at + Vec3::Y * size.y / 2.0),
+                ));
+            }
+            Prop::PicketFence {
+                from, to, height, ..
+            } => {
+                let run = *to - *from;
+                let len = run.length();
+                let yaw = (-run.y).atan2(run.x);
+                let mid = (*from + *to) / 2.0;
+                // Two rails along the run, one picket every 0.3 m.
+                for y in [0.35, 0.8] {
+                    commands.spawn((
+                        GameplayEntity,
+                        Mesh3d(meshes.add(Cuboid::new(len, 0.06, 0.04))),
+                        MeshMaterial3d(white.clone()),
+                        Transform::from_xyz(mid.x, y * height, mid.y)
+                            .with_rotation(Quat::from_rotation_y(yaw)),
+                    ));
+                }
+                let pickets = (len / 0.3).floor().max(1.0) as usize;
+                for i in 0..=pickets {
+                    let p = *from + run * (i as f32 / pickets as f32);
+                    commands.spawn((
+                        GameplayEntity,
+                        Mesh3d(picket_mesh.clone()),
+                        MeshMaterial3d(white.clone()),
+                        Transform::from_xyz(p.x, height / 2.0, p.y)
+                            .with_rotation(Quat::from_rotation_y(yaw))
+                            .with_scale(Vec3::new(1.0, *height, 1.0)),
+                    ));
+                }
+            }
+            Prop::Post { at, height, .. } => {
+                let w = crate::game::park::POST_HALF_WIDTH * 2.0;
+                commands.spawn((
+                    GameplayEntity,
+                    Mesh3d(meshes.add(Cuboid::new(w, *height, w))),
+                    MeshMaterial3d(white.clone()),
+                    Transform::from_xyz(at.x, height / 2.0, at.y),
+                ));
+                // A cap a touch wider, so a post reads as a base from afar.
+                commands.spawn((
+                    GameplayEntity,
+                    Mesh3d(meshes.add(Cuboid::new(w * 1.6, 0.06, w * 1.6))),
+                    MeshMaterial3d(white.clone()),
+                    Transform::from_xyz(at.x, height + 0.03, at.y),
+                ));
+            }
+            Prop::Tree { at, scale } => {
+                commands.spawn((
+                    GameplayEntity,
+                    Mesh3d(trunk_mesh.clone()),
+                    MeshMaterial3d(trunk_mat.clone()),
+                    Transform::from_xyz(at.x, 1.5 * scale, at.y).with_scale(Vec3::splat(*scale)),
+                ));
+                commands.spawn((
+                    GameplayEntity,
+                    Mesh3d(canopy_mesh.clone()),
+                    MeshMaterial3d(canopy_mat.clone()),
+                    Transform::from_xyz(at.x, 4.6 * scale, at.y).with_scale(Vec3::new(
+                        *scale,
+                        scale * 0.85,
+                        *scale,
+                    )),
+                ));
+            }
         }
     }
 }

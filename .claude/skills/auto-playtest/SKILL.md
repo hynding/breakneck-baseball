@@ -5,6 +5,9 @@ description: Use for "playtest", "run a game automatically", "verify 2 player", 
 
 # Automated playtesting
 
+> This skill is the *how to drive the game without hands*. The QA loop that decides what to
+> drive and what counts as a finding is the `playtester` skill.
+
 The **Director** (`src/game/sim/director.rs`, facade `game::director`) is the
 one synthetic-input seam. It writes `Intents` in the `DriveGame` schedule —
 after the input plugin's `PreUpdate` clear, before `Update` — identically

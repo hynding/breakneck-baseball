@@ -275,14 +275,14 @@ fn the_runner_cam_hands_over_to_the_bag() {
             false
         ));
     }
-    // The front lawn: the across-the-street fielder's throw qualifies, a
-    // sidewalk fielder's never does.
+    // The yard: the across-the-street fielder's throw qualifies; a ball
+    // gathered in the yard itself never does.
     let lawn = VariantId::FrontYard.field();
     let to = lawn.base_positions[0];
     for (spot, want) in [
         (lawn.fielder_positions[2], true),
-        (lawn.fielder_positions[0], false),
-        (lawn.fielder_positions[1], false),
+        (Vec3::new(-5.0, 0.0, 8.0), false),
+        (Vec3::new(2.0, 0.0, 12.0), false),
     ] {
         let from = spot + Vec3::Y * 1.5;
         assert_eq!(
@@ -425,11 +425,7 @@ fn base_cam_frames_every_bag_from_outside_the_diamond() {
         let f = id.field();
         let centre = f.base_positions.iter().copied().sum::<Vec3>() / (f.base_count() as f32 + 1.0);
         for base in 0..=f.base_count() {
-            let bag = if base == f.base_count() {
-                Vec3::ZERO
-            } else {
-                f.base_positions[base]
-            };
+            let bag = f.bag(base);
             let (eye, target) = base_cam(&f, base);
             assert!(
                 (target - bag).length() < 1.0,
@@ -824,8 +820,19 @@ fn worst_ball_ndc_in(
             motion.step(want, dt);
         }
         if t >= BALL_FOLLOW_DELAY {
-            let x = framed_ndc_x(motion.eye, motion.target, motion.fov, aspect, ball.pos);
-            let y = framed_ndc_y(motion.eye, motion.target, motion.fov, ball.pos);
+            // The tracking shot follows a fly to the outfield along the
+            // grass while the ball is above its ceiling (it drops back into
+            // the frame on the way down).
+            let deep_fly = next == Shot::Tracking
+                && inp.track.airborne
+                && Vec2::new(landing.x, landing.z).length() >= TRACK_CATCH_DEPTH;
+            let seen = if deep_fly {
+                ball.pos.with_y(ball.pos.y.min(TRACK_FLY_CEILING))
+            } else {
+                ball.pos
+            };
+            let x = framed_ndc_x(motion.eye, motion.target, motion.fov, aspect, seen);
+            let y = framed_ndc_y(motion.eye, motion.target, motion.fov, seen);
             let m = x.abs().max(y.abs());
             if m > worst.0 {
                 worst = (m, next);
@@ -1477,10 +1484,27 @@ fn the_tracking_camera_looks_out_from_home_and_frames_the_play() {
                 // 80%; at the cap (a pop-up over a far bag) the ball still
                 // stays in frame.
                 let capped = fov >= MAX_LEAD_FOV - 1e-3;
-                let subjects: &[Vec3] = if capped {
-                    &[ball.pos]
+                // A fly to the outfield is followed along the grass while
+                // the ball itself is above the lens's ceiling.
+                let (landing, _) = rules::predict_landing_from(
+                    ball.pos,
+                    ball.vel,
+                    ball.spin,
+                    crate::game::ball::BALL_DRAG_FACTOR,
+                    crate::game::ball::MAGNUS_FACTOR,
+                    Vec3::ZERO,
+                );
+                let deep =
+                    frame.airborne && Vec2::new(landing.x, landing.z).length() >= TRACK_CATCH_DEPTH;
+                let seen = if deep {
+                    ball.pos.with_y(ball.pos.y.clamp(0.0, TRACK_FLY_CEILING))
                 } else {
-                    &[ball.pos, chaser + Vec3::Y, bag + Vec3::Y * 0.5]
+                    ball.pos
+                };
+                let subjects: &[Vec3] = if capped {
+                    &[seen]
+                } else {
+                    &[seen, chaser + Vec3::Y, bag + Vec3::Y * 0.5]
                 };
                 let limit = if capped { 1.0 } else { LEAD_MARGIN + 0.02 };
                 for &p in subjects {
@@ -1539,4 +1563,65 @@ fn the_tracking_camera_closes_on_an_outfield_catch() {
         "the catching fielder spans only {:.1}% of the frame",
         tightest * 100.0
     );
+}
+
+/// A high fly to the wall: the lens stays on the grass with the man going
+/// back for it, and never tilts up to chase the ball into the stands (play
+/// test 2026-12-18: four seconds of upper deck and sky on a ball off the
+/// wall, the outfielder a speck on the bottom edge).
+#[test]
+fn the_tracking_camera_stays_with_the_outfielder_on_a_high_fly() {
+    use super::super::framing::framed_height_fraction;
+    let field = VariantId::Standard.field();
+    let dt = 1.0 / 60.0;
+    let mut ball = launch(45.0, -12.0, 42.0);
+    let mut t = 0.0;
+    let mut apex_seen = false;
+    for _ in 0..900 {
+        fly_step(&mut ball, dt);
+        t += dt;
+        if ball.pos.y <= 0.0 {
+            break;
+        }
+        let (landing, _) = rules::predict_landing_from(
+            ball.pos,
+            ball.vel,
+            ball.spin,
+            crate::game::ball::BALL_DRAG_FACTOR,
+            crate::game::ball::MAGNUS_FACTOR,
+            Vec3::ZERO,
+        );
+        // The fielder runs back toward the spot from 15 m short of it.
+        let spot = Vec3::new(landing.x, 0.0, landing.z);
+        let short = spot - spot.normalize() * (15.0 - 4.0 * t).max(0.0);
+        let frame = TrackFrame {
+            airborne: true,
+            chaser: Some(short),
+            bag: None,
+        };
+        let (eye, target, fov) =
+            tracking_cam(&field, ball, frame, Vec3::ZERO, DUEL_REFERENCE_ASPECT);
+        let y = framed_ndc_y(eye, target, fov, short + Vec3::Y);
+        assert!(
+            y.abs() <= LEAD_MARGIN + 0.02,
+            "the outfielder left the frame at {y:.2} ({t:.1}s, ball {:.0} m up)",
+            ball.pos.y
+        );
+        if ball.pos.y > 25.0 {
+            apex_seen = true;
+            assert!(
+                target.y <= TRACK_FLY_CEILING,
+                "the lens tilted up after the ball: looking at {target}"
+            );
+            if t > 2.5 {
+                let tall = framed_height_fraction(eye, target, fov, short, short + Vec3::Y * 1.85);
+                assert!(
+                    tall >= 0.03,
+                    "with the ball at its peak the outfielder is {:.1}% of the frame",
+                    tall * 100.0
+                );
+            }
+        }
+    }
+    assert!(apex_seen, "the test fly never got high enough to matter");
 }

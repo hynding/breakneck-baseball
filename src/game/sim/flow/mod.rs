@@ -295,6 +295,10 @@ struct DuelState {
     /// The catcher's arm (`Ratings::arm_factor`, 1.0 average), snapshotted
     /// at release — the defense's half of the steal race.
     catcher_arm: f32,
+    /// No fielder squats behind the plate (the yard): nothing gets *by* a
+    /// catcher and no strike three is dropped — the pitch is simply dead
+    /// against the fence. Snapshotted at release.
+    no_catcher: bool,
     /// The pre-pitch steal window: while running, the pitch is gated and the
     /// leadoff/pickoff duel is live. Zero-length when nobody can steal.
     hold: Timer,
@@ -305,6 +309,12 @@ struct DuelState {
     /// (the pickoff lives on its own button now, so a press here only ever
     /// means "pitch").
     pitch_queued: bool,
+    /// The aim held when that press was queued. The press is the commit:
+    /// a tap of aim + action during the window used to be thrown, once the
+    /// window closed, with whatever was held *then* (usually nothing), so
+    /// every pitch with a runner on came out a changeup down the middle
+    /// (play test 2026-12-18).
+    queued_aim: Option<(Vec2, rules::PitchKind)>,
     /// A throw at a bag in the running game — a pickoff, or the catcher's
     /// throw on a steal — staged from release to tag.
     throw: Option<DuelThrow>,
@@ -415,10 +425,12 @@ impl Default for DuelState {
             break_fraction: 0.0,
             jump_lead_m: rules::LEAD_NORMAL_M,
             catcher_arm: 1.0,
+            no_catcher: false,
             // Zero-length until `steal_window_for` sizes it at the reset.
             hold: Timer::from_seconds(0.0, TimerMode::Once),
             pickoff_cooldown: Timer::from_seconds(0.0, TimerMode::Once),
             pitch_queued: false,
+            queued_aim: None,
             throw: None,
             bunt: None,
         }
@@ -1083,8 +1095,9 @@ fn track_mojo(
     score: Res<crate::game::ScoreBoard>,
     order: Res<BattingOrder>,
     mut mojo: ResMut<Mojo>,
-    mut watch: Local<Option<PaWatch>>,
+    mut watch: ResMut<MojoWatch>,
 ) {
+    let watch = &mut watch.0;
     let Some(prev) = *watch else {
         *watch = Some(PaWatch::now(&score, &order, score.batting_team()));
         return;
@@ -1104,6 +1117,16 @@ fn track_mojo(
         );
     }
     *watch = Some(PaWatch::now(&score, &order, score.batting_team()));
+}
+
+/// [`track_mojo`]'s watch, a resource (not a `Local`) so a new game starts
+/// it fresh: a watch carried over from the last game read the reset batting
+/// order as a finished plate appearance on the first frame.
+#[derive(Resource, Default)]
+struct MojoWatch(Option<PaWatch>);
+
+fn reset_mojo_watch(mut watch: ResMut<MojoWatch>) {
+    watch.0 = None;
 }
 
 // ── Plugin ────────────────────────────────────────────────────────────────────
@@ -1133,6 +1156,7 @@ impl Plugin for FlowPlugin {
             .init_resource::<CpuConfig>()
             .init_resource::<CpuState>()
             .init_resource::<Mojo>()
+            .init_resource::<MojoWatch>()
             .init_resource::<crate::game::fatigue::Fatigue>()
             .init_resource::<BestPlay>()
             .init_resource::<crate::game::weather::Conditions>()
@@ -1148,6 +1172,7 @@ impl Plugin for FlowPlugin {
                     reset_cpu_clock,
                     apply_difficulty,
                     draw_wind,
+                    reset_mojo_watch,
                 ),
             )
             .add_systems(

@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use crate::game::model_assets::{RigAnimations, RigPlayer};
 
 use super::poses::{bat_idle_rotation, limb_pose, root_drop, root_pitch, self_pose};
-use super::{AnimClip, MoveIntent, Playing, RigBaseY, RigLimb, is_gait};
+use super::{AnimClip, MoundFooting, MoveIntent, Playing, RestFacing, RigBaseY, RigLimb, is_gait};
 
 /// Poses every playing rig from `(clip, progress)`, chains `next`, and removes
 /// finished one-shots. The only code in the game that rotates rig parts.
@@ -140,13 +140,20 @@ const ARRIVE_EPS: f32 = 0.2;
 /// travel direction, and keeps a gait playing while it moves: `RunCycle`
 /// unless something else already set one (the struck-out batter's
 /// `DejectedWalk`, see [`super::is_gait`]).
+#[allow(clippy::type_complexity)]
 pub(super) fn locomote(
     time: Res<Time>,
     mut commands: Commands,
-    mut movers: Query<(Entity, &mut Transform, &mut MoveIntent, Option<&Playing>)>,
+    mut movers: Query<(
+        Entity,
+        &mut Transform,
+        &mut MoveIntent,
+        Option<&Playing>,
+        Option<&RestFacing>,
+    )>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut transform, mut intent, playing) in &mut movers {
+    for (entity, mut transform, mut intent, playing, rest) in &mut movers {
         let Some(target) = intent.target else {
             // No target to run to: shed any lingering gait so the rig
             // settles instead of jogging (or trudging) in place forever.
@@ -166,6 +173,11 @@ pub(super) fn locomote(
         let dist = to.length();
         if dist <= ARRIVE_EPS {
             intent.target = None;
+            // A fielder squares back up to the plate when he gets where he
+            // was going, instead of standing the way he happened to run.
+            if let Some(rest) = rest {
+                transform.rotation = rest.0;
+            }
             if playing.is_some_and(|p| is_gait(p.clip)) {
                 commands.entity(entity).remove::<Playing>();
             }
@@ -178,6 +190,22 @@ pub(super) fn locomote(
             commands
                 .entity(entity)
                 .insert(Playing::new(AnimClip::RunCycle));
+        }
+    }
+}
+
+/// Keeps the pitcher's feet on the dirt when he leaves the rubber: his
+/// resting height follows the mound's slope down to the infield grass and
+/// back up, so he neither floats off the mound nor sinks into it on his way
+/// back. The mound is a regulation 18 ft across and 10 in high (per
+/// docs/BASEBALL.md).
+pub(super) fn ride_the_mound(mut rigs: Query<(&mut Transform, &mut RigBaseY, &MoundFooting)>) {
+    for (mut tf, mut base, mound) in &mut rigs {
+        let height = mound.height_at(tf.translation);
+        let step = height - base.0;
+        if step.abs() > 1e-4 {
+            base.0 = height;
+            tf.translation.y += step;
         }
     }
 }

@@ -9,6 +9,8 @@ use std::io::Write;
 
 use bevy::prelude::*;
 
+use breakneck_baseball::game::animation::Playing;
+use breakneck_baseball::game::ball::Baseball;
 use breakneck_baseball::game::ball::{HitEvent, PitchEvent, WallBangEvent};
 use breakneck_baseball::game::coach::CoachFindingEvent;
 use breakneck_baseball::game::flow::{
@@ -17,6 +19,7 @@ use breakneck_baseball::game::flow::{
 use breakneck_baseball::game::input::{Controllers, InputSource};
 use breakneck_baseball::game::player::Fielder;
 use breakneck_baseball::game::rules::{Bases, BattingOrder};
+use breakneck_baseball::game::runner::{BatterGhost, Runner};
 use breakneck_baseball::game::{GameState, ScoreBoard, Team};
 
 use common::{DriveGame, HeadlessConfig, headless_app_with, run_until, start_game, tap_key};
@@ -215,6 +218,86 @@ fn log_events(
     }
 }
 
+/// Movement snapshots for the fundamentals audit (`tools/fundamentals_audit.py`):
+/// ten a second from the wind-up to the end of the result beat, every
+/// fielder, runner and the ball, with the clip each rig is playing.
+#[derive(Resource, Default)]
+struct SnapClock(f64);
+
+#[allow(clippy::type_complexity)]
+fn log_snaps(
+    time: Res<Time<Virtual>>,
+    play: Res<Play>,
+    mut clock: ResMut<SnapClock>,
+    mut log: ResMut<Log>,
+    fielders: Query<(&Fielder, &Transform, Option<&Playing>)>,
+    runners: Query<
+        (
+            Option<&Runner>,
+            Has<BatterGhost>,
+            &Transform,
+            Option<&Playing>,
+        ),
+        Or<(With<Runner>, With<BatterGhost>)>,
+    >,
+    ball: Query<&Transform, With<Baseball>>,
+) {
+    let phase = format!("{:?}", play.phase);
+    let t = time.elapsed_secs_f64();
+    if phase == "PrePitch" || t - clock.0 < 0.1 {
+        return;
+    }
+    clock.0 = t;
+    let clip = |p: Option<&Playing>| p.map(|p| format!("{:?}", p.clip)).unwrap_or_default();
+    let mut fl: Vec<(usize, String)> = fielders
+        .iter()
+        .map(|(f, tf, p)| {
+            (
+                f.index,
+                format!(
+                    "[{:.1},{:.1},\"{}\"]",
+                    tf.translation.x,
+                    tf.translation.z,
+                    clip(p)
+                ),
+            )
+        })
+        .collect();
+    fl.sort_by_key(|x| x.0);
+    let fl = fl.into_iter().map(|x| x.1).collect::<Vec<_>>().join(",");
+    let rn = runners
+        .iter()
+        .map(|(r, ghost, tf, p)| {
+            format!(
+                "[{},{:.1},{:.1},\"{}\"]",
+                if ghost {
+                    -1
+                } else {
+                    r.map_or(-2, |r| r.base as i32)
+                },
+                tf.translation.x,
+                tf.translation.z,
+                clip(p)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let b = ball
+        .iter()
+        .next()
+        .map(|tf| {
+            format!(
+                "[{:.1},{:.1},{:.1}]",
+                tf.translation.x, tf.translation.y, tf.translation.z
+            )
+        })
+        .unwrap_or_else(|| "null".into());
+    let g = log.game;
+    log.lines.push(format!(
+        "{{\"g\":{g},\"t\":{t:.3},\"k\":\"snap\",\"p\":\"{phase}\",\"f\":[{fl}],\"r\":[{rn}],\"ball\":{b}}}"
+    ));
+}
+
 fn play_one(game_index: u32, innings: u32) -> Vec<String> {
     let mut app = headless_app_with(HeadlessConfig {
         single_threaded: true,
@@ -229,6 +312,10 @@ fn play_one(game_index: u32, innings: u32) -> Vec<String> {
         ..Default::default()
     });
     app.add_systems(DriveGame, log_events);
+    if std::env::var("BB_SNAPS").is_ok() {
+        app.init_resource::<SnapClock>();
+        app.add_systems(DriveGame, log_snaps.after(log_events));
+    }
     // Play in the weather a real game gets (the harness calms it).
     app.world_mut()
         .remove_resource::<breakneck_baseball::game::flow::CalmWind>();

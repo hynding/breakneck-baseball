@@ -163,6 +163,14 @@ pub fn apply_batted_out(
         thrown_out_home: false,
     };
     match kind {
+        // A pegged batter: the forced runners made their next posts; the
+        // rest stayed touching theirs (`resolve_peg`).
+        OutKind::Pegged => {
+            if play.outs < outs_left {
+                play.runs = advance_walk(bases);
+                let _batter = bases.take(0);
+            }
+        }
         OutKind::Ground => {
             // The defense took the sure out at first; unless the play ends
             // the inning, everyone else moved up a base.
@@ -185,7 +193,6 @@ pub fn apply_batted_out(
                 play.doubled_off = double_off_lead_runner(bases);
             }
         }
-        OutKind::Pegged => {}
         // Cut down stretching: the other runners keep the bases they earned
         // (a timing play — any run that crossed counts).
         OutKind::Stretching { advanced } => {

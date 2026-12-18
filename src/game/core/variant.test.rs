@@ -51,14 +51,21 @@ fn standard_matches_regulation_baseball() {
 }
 
 #[test]
-fn front_yard_is_four_bases_with_pegging() {
+fn front_yard_is_four_posts_with_pegging() {
     let (r, f) = (VariantId::FrontYard.rules(), VariantId::FrontYard.field());
     assert!(r.counts.peg_outs);
+    assert!(r.counts.peg_range_m > 0.0);
     assert_eq!(r.counts.innings, 3);
-    assert_eq!(f.base_count(), 4);
+    // Three posts to round, and the fourth where the run scores.
+    assert_eq!(f.base_count(), 3);
+    assert!(f.score_post.is_some());
     assert_eq!(f.fielder_positions.len(), 3); // + the pitcher = 4-player team
     assert!(f.peg_radius > 0.0);
     assert_eq!(f.scenery, Scenery::FrontYard);
+    // A softer ball: every contact grade leaves the bat slower.
+    let std = VariantId::Standard.rules();
+    assert!(r.batting.exit_perfect < std.batting.exit_perfect);
+    assert!(r.batting.exit_solid < std.batting.exit_solid);
 }
 
 #[test]
@@ -240,21 +247,26 @@ fn result_pause_table_orders_the_beats() {
 }
 
 #[test]
-fn only_the_front_yard_has_park_zones() {
+fn only_the_park_files_have_zones() {
     assert!(VariantId::Standard.field().zones.is_empty());
-    let zones = VariantId::FrontYard.field().zones;
-    // Walls + roof for every house, the two hedges, the backyards.
-    assert_eq!(
-        zones.len(),
-        FRONT_YARD_HOUSES.len() * 2 + FRONT_YARD_HEDGES.len() + 1
-    );
+    assert!(VariantId::Standard.field().props.is_empty());
+    assert!(!VariantId::FrontYard.field().zones.is_empty());
+}
+
+#[test]
+fn every_built_in_park_file_parses() {
+    for (name, text) in crate::game::park::PARK_FILES {
+        let park = crate::game::park::parse_park(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(!park.field.base_positions.is_empty(), "{name}");
+        assert!(!park.name.is_empty(), "{name}");
+    }
 }
 
 #[test]
 fn front_yard_home_run_line_is_the_row_across_the_street() {
     use crate::game::park::ZoneOutcome;
     for zone in VariantId::FrontYard.field().zones {
-        let across = zone.centroid().y > 0.0 && zone.name.starts_with("house");
+        let across = zone.centroid().y > 40.0 && zone.name.starts_with("house");
         let backyard = zone.name == "backyards";
         let expect = if across || backyard {
             ZoneOutcome::HomeRun
@@ -262,19 +274,61 @@ fn front_yard_home_run_line_is_the_row_across_the_street() {
             ZoneOutcome::InPlay
         };
         assert_eq!(zone.outcome, expect, "{}", zone.name);
-        assert_eq!(zone.solid, !backyard, "{}", zone.name);
     }
 }
 
 #[test]
 fn front_yard_backyards_start_behind_the_houses() {
-    for h in FRONT_YARD_HOUSES.iter().filter(|h| h.across_street) {
-        let back = h.z + h.walls.z.max(h.roof.z) / 2.0;
-        assert!(
-            back <= FRONT_YARD_BACKYARD_Z,
-            "house at x={} reaches z={back}",
-            h.x
-        );
+    let zones = VariantId::FrontYard.field().zones;
+    let backyard_z = zones
+        .iter()
+        .find(|z| z.name == "backyards")
+        .unwrap()
+        .footprint
+        .iter()
+        .map(|p| p.y)
+        .fold(f32::INFINITY, f32::min);
+    for z in zones.iter().filter(|z| z.name.starts_with("house")) {
+        let back = z
+            .footprint
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(back <= backyard_z, "{} reaches z={back}", z.name);
+    }
+}
+
+#[test]
+fn the_yard_is_a_picket_fence_with_posts_for_bases() {
+    use crate::game::park::Prop;
+    let field = VariantId::FrontYard.field();
+    let posts: Vec<_> = field
+        .props
+        .iter()
+        .filter_map(|p| match p {
+            Prop::Post { at, .. } => Some(Vec3::new(at.x, 0.0, at.y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(posts.len(), 4, "a post at each corner");
+    // Every base, and the scoring post, stands at a fence post.
+    let score = field.score_post.expect("runs score at the home post");
+    for bag in field.base_positions.iter().chain([&score]) {
+        assert!(posts.iter().any(|p| p.distance(*bag) < 1e-3), "{bag:?}");
+    }
+    // The home post is the one nearest the plate.
+    let nearest = posts
+        .iter()
+        .min_by(|a, b| a.length().total_cmp(&b.length()))
+        .unwrap();
+    assert!(nearest.distance(score) < 1e-3);
+    // The pitcher's mat is outside the fence, on the sidewalk.
+    let yard = field.zones.iter().find(|z| z.name == "the yard").unwrap();
+    assert!(yard.fielders_out && !yard.solid);
+    assert!(!yard.contains(Vec3::new(0.0, 0.5, field.pitch_distance)));
+    // And so is every fielder.
+    for f in &field.fielder_positions {
+        assert!(!yard.contains(*f + Vec3::Y * 0.5), "{f:?}");
     }
 }
 
@@ -294,12 +348,12 @@ fn regulation_legs_are_all_ninety_feet() {
 #[test]
 fn front_yard_legs_are_measured_one_by_one() {
     let field = VariantId::FrontYard.field();
-    // Plate → (-8,6) is 10 m; (-8,6) → (-10,14) √68; across the lawn 20 m;
-    // (10,14) → (8,6) √68; and home 10 m.
-    let want = [10.0, 68.0_f32.sqrt(), 20.0, 68.0_f32.sqrt(), 10.0];
+    // Plate → first post (-10,-1) is √101; up the side 14 m; across the far
+    // fence 13 m; down the other side 14 m to the home post.
+    let want = [101.0_f32.sqrt(), 14.0, 13.0, 14.0];
     for (b, w) in want.iter().enumerate() {
         assert!(
-            (field.leg_len(b) - w).abs() < 1e-4,
+            (field.leg_len(b) - w).abs() < 1e-3,
             "leg {b}: {}",
             field.leg_len(b)
         );
@@ -308,13 +362,13 @@ fn front_yard_legs_are_measured_one_by_one() {
 
 #[test]
 fn a_score_post_moves_the_last_leg_not_the_plate() {
-    let mut field = VariantId::FrontYard.field();
+    let mut field = VariantId::Standard.field();
     let post = Vec3::new(2.0, 0.0, 1.0);
     field.score_post = Some(post);
     assert_eq!(field.home_touch(), post);
     assert_eq!(field.bag(field.base_count()), post);
     // The first leg still starts at the plate; the last ends at the post.
-    assert!((field.leg_len(0) - 10.0).abs() < 1e-4);
+    assert!((field.leg_len(0) - BASE_DISTANCE).abs() < 1e-3);
     let last = field.base_positions[field.base_count() - 1];
     assert!((field.leg_len(field.base_count()) - (last - post).length()).abs() < 1e-4);
 }

@@ -104,12 +104,20 @@ impl<'a, 'w> Umpire<'a, 'w> {
     /// Records a taken ball. Returns whether it was ball four (a dead-ball
     /// walk, which pre-empts any steal attempt).
     pub(super) fn add_ball(&mut self) -> bool {
+        let runs_before = self.score.away_runs + self.score.home_runs;
         match rules::call_ball(self.score, self.bases, self.rules) {
             BallCall::Walk { .. } => {
                 // Good, not Epic: Epic is the home-run tier (gold banner + the
                 // triumphant stinger) and a free pass was reading identical to
                 // a ball over the fence (TODO 68).
-                self.announce("WALK", BannerTone::Good);
+                let forced_in = self.score.away_runs + self.score.home_runs - runs_before;
+                if forced_in > 0 {
+                    // Bases loaded: the walk forces a run home, and every
+                    // other scoring call says so.
+                    self.announce_scoring(format!("WALK  +{forced_in}"), BannerTone::Good);
+                } else {
+                    self.announce("WALK", BannerTone::Good);
+                }
                 true
             }
             BallCall::Ball => {
@@ -267,6 +275,8 @@ impl<'a, 'w> Umpire<'a, 'w> {
                         OutKind::Pop => "POP OUT",
                         OutKind::FoulPop => "FOUL POP OUT",
                         OutKind::Pegged => "PEGGED!",
+                        // In the yard, cut down rounding a post = hit by the ball.
+                        OutKind::Stretching { .. } if self.rules.counts.peg_outs => "PEGGED!",
                         OutKind::Stretching { .. } => "OUT STRETCHING!",
                     }
                 };
@@ -278,22 +288,36 @@ impl<'a, 'w> Umpire<'a, 'w> {
             }
             Outcome::DoublePlay { out_base } => {
                 let play = rules::apply_double_play(self.score, self.bases, self.rules, out_base);
-                if play.runs > 0 {
-                    self.announce_scoring(format!("DOUBLE PLAY!  +{}", play.runs), BannerTone::Bad);
+                // With two away the force at the lead base ends the half:
+                // one out was made, so it is a force out, not a double play.
+                let label = if play.outs == 2 {
+                    "DOUBLE PLAY!"
                 } else {
-                    self.announce_out("DOUBLE PLAY!", BannerTone::Bad, before);
+                    "FORCE OUT"
+                };
+                if play.runs > 0 {
+                    self.announce_scoring(format!("{label}  +{}", play.runs), BannerTone::Bad);
+                } else {
+                    self.announce_out(label, BannerTone::Bad, before);
                 }
             }
             Outcome::FieldersChoice { out_base } => {
                 let play =
                     rules::apply_fielders_choice(self.score, self.bases, self.rules, out_base);
-                if play.runs > 0 {
-                    self.announce_scoring(
-                        format!("FIELDER'S CHOICE  +{}", play.runs),
-                        BannerTone::Bad,
-                    );
+                // In the yard the lead runner was hit with the ball.
+                // A fielder's choice puts the batter on first. When the
+                // force is the third out he never gets there: a force out.
+                let label = if self.rules.counts.peg_outs {
+                    "PEGGED!"
+                } else if before + 1 >= self.rules.counts.outs_per_half {
+                    "FORCE OUT"
                 } else {
-                    self.announce_out("FIELDER'S CHOICE", BannerTone::Bad, before);
+                    "FIELDER'S CHOICE"
+                };
+                if play.runs > 0 {
+                    self.announce_scoring(format!("{label}  +{}", play.runs), BannerTone::Bad);
+                } else {
+                    self.announce_out(label, BannerTone::Bad, before);
                 }
             }
             Outcome::Hit(n) => {
@@ -407,3 +431,7 @@ fn base_name(base: usize) -> String {
         b => format!("BASE {}", b + 1),
     }
 }
+
+#[cfg(test)]
+#[path = "umpire.test.rs"]
+mod tests;

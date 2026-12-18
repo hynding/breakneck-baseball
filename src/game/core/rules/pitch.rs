@@ -71,15 +71,15 @@ impl PitchKind {
     /// changeup. Aim keeps steering location too — aiming high *means*
     /// throwing the heater upstairs, and aiming inside means the sweeper in.
     pub fn from_aim(aim: Vec2) -> PitchKind {
-        if aim.x.abs() > 0.35 && aim.x.abs() >= aim.y.abs() {
+        if aim.x.abs() > PITCH_CALL_AIM && aim.x.abs() >= aim.y.abs() {
             if aim.x < 0.0 {
                 PitchKind::Slider
             } else {
                 PitchKind::Sinker
             }
-        } else if aim.y > 0.35 {
+        } else if aim.y > PITCH_CALL_AIM {
             PitchKind::Fastball
-        } else if aim.y < -0.35 {
+        } else if aim.y < -PITCH_CALL_AIM {
             PitchKind::Curveball
         } else {
             PitchKind::Changeup
@@ -97,6 +97,62 @@ impl PitchKind {
             PitchKind::Changeup => Vec2::ZERO,
         }
     }
+}
+
+/// How far an aim must lean before it calls a pitch other than the changeup.
+pub const PITCH_CALL_AIM: f32 = 0.35;
+
+/// How far a *key* aims a pitch, as a fraction of full stick deflection.
+/// Full deflection is deliberately off the plate (the waste pitch, the
+/// brush-back), which a stick reaches only by choice. A key has no partial
+/// press, so at full deflection every fastball sailed high and every slider
+/// hit the batter (play test 2026-12-18: 3 hit batsmen in 3 keyboard
+/// sliders). Keys aim just past the pitch-call threshold (0.35) instead,
+/// where the CPU aims its own: the fastball is a strike, the curve drops to
+/// the knees, and the slider and sinker finish a ball's width off the edges
+/// (slider at x ≈ +0.43, short of the batter at 0.52). Measured by
+/// `tests/e2e/running_game.rs`; 0.6 still put the slider in his ribs.
+pub const KEY_PITCH_AIM: f32 = 0.38;
+
+/// The aim a pitch is thrown with: a stick's aim as held, a key's (or a
+/// touch stick's) aim pulled in to [`KEY_PITCH_AIM`] on each axis.
+pub fn key_pitch_aim(aim: Vec2, digital: bool) -> Vec2 {
+    // An axis counts once it is past the pitch-call threshold: a key always
+    // is (1.0, or 0.71 on a diagonal), and a thumb's drift across a touch
+    // stick is not, so a drag straight up stays a fastball.
+    let snap = |a: f32| {
+        if a.abs() > PITCH_CALL_AIM {
+            a.signum() * KEY_PITCH_AIM
+        } else {
+            0.0
+        }
+    };
+    if digital {
+        Vec2::new(snap(aim.x), snap(aim.y))
+    } else {
+        aim
+    }
+}
+
+/// Where a key's fastball is aimed, as a fraction of full deflection up.
+/// At [`KEY_PITCH_AIM`] the ride carried it over the top of the zone: 3 of
+/// 3 taken key fastballs were balls in the 2026-12-18 replay. A key calls
+/// the pitch; this puts it at the letters, a strike.
+pub const KEY_FASTBALL_Y: f32 = 0.12;
+
+/// The pitch a held aim throws: where it is aimed and which pitch it is.
+/// A stick's aim is both at once ([`PitchKind::from_aim`]). A key's (or a
+/// touch stick's) aim only *calls* the pitch; the location is the measured
+/// one for that pitch ([`key_pitch_aim`], [`KEY_FASTBALL_Y`]).
+pub fn key_pitch(aim: Vec2, digital: bool) -> (Vec2, PitchKind) {
+    let called = key_pitch_aim(aim, digital);
+    let kind = PitchKind::from_aim(called);
+    let at = if digital && kind == PitchKind::Fastball {
+        Vec2::new(called.x, KEY_FASTBALL_Y)
+    } else {
+        called
+    };
+    (at, kind)
 }
 
 /// Full-deflection pitch aim in meters of lateral plate target. Named (like

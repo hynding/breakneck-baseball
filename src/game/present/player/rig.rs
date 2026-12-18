@@ -5,7 +5,9 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
-use crate::game::animation::{LimbKind, MoveIntent, RigBaseY, RigLimb, bat_idle_rotation};
+use crate::game::animation::{
+    LimbKind, MoundFooting, MoveIntent, RestFacing, RigBaseY, RigLimb, bat_idle_rotation,
+};
 use crate::game::ball::PLAYER_GROUP;
 use crate::game::jersey::attach_jerseys;
 use crate::game::model_assets::{GltfJerseyMesh, GltfTeamMaterials};
@@ -190,6 +192,14 @@ pub(super) fn spawn_players(
     commands
         .entity(pitcher)
         .insert(Pitcher)
+        .insert(RestFacing(Quat::from_rotation_y(std::f32::consts::PI)))
+        // Regulation mound per docs/BASEBALL.md: 18 ft across (2.74 m
+        // radius); the rig stands 0.25 m above the infield on its top.
+        .insert(MoundFooting {
+            centre: Vec3::new(0.0, 0.6 + 0.25, field.pitch_distance),
+            radius: 2.74,
+            rise: 0.25,
+        })
         .insert(RosterRole::Pitcher);
     attach_jerseys(&mut commands, pitcher, &jersey_assets);
 
@@ -206,6 +216,7 @@ pub(super) fn spawn_players(
         commands
             .entity(fielder)
             .insert(Fielder { index })
+            .insert(RestFacing(Quat::from_rotation_y(std::f32::consts::PI)))
             .insert(RosterRole::Fielder(index));
         attach_jerseys(&mut commands, fielder, &jersey_assets);
         if spot.z < 0.0 {

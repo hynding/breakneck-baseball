@@ -154,7 +154,8 @@ fn tally(
             sim.k += 1;
         } else if t.starts_with("HOME RUN!") {
             sim.hr += 1;
-        } else if t == "WALK" {
+        } else if t == "WALK" || t.starts_with("WALK  +") {
+            // "WALK  +1": the bases-loaded walk announces its forced run.
             sim.bb += 1;
         } else if t == "HIT BY PITCH" {
             sim.hbp += 1;
@@ -192,6 +193,10 @@ fn tally(
             || t.starts_with("OUT STRETCHING")
             || t.starts_with("SAC FLY")
             || t.starts_with("DOUBLED OFF")
+            // The force that ends the half: one out on a ball in play,
+            // whether the relay would have made it two or the batter
+            // would have reached.
+            || t.starts_with("FORCE OUT")
         {
             sim.batted_out += 1;
         }

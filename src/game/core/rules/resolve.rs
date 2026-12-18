@@ -299,6 +299,177 @@ pub fn throw_target(
     }
 }
 
+// ── Peg-outs (yard rules) ─────────────────────────────────────────────────────
+
+/// The play a peg-out park makes once a fair ball is gathered: who the throw
+/// goes at, where it meets him, and the call. Runners are safe touching a
+/// post; off one, a throw that reaches them first is an out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PegPlay {
+    /// The call.
+    pub outcome: Outcome,
+    /// The bag the throw is about (0-indexed; `base_count()` = the scoring
+    /// post): the pegged runner's next post, or where the batter stops.
+    pub base: usize,
+    /// Where the ball should go: the runner where it meets him on a peg,
+    /// else the bag.
+    pub aim: Vec3,
+    /// Whether the throw is at a runner (an attempted, successful peg).
+    pub peg: bool,
+}
+
+/// A runner running bag to bag: from `from` (`None` = the plate) through
+/// bag `to`, leaving `start` seconds after contact at `speed` m/s.
+struct RunLeg {
+    from: Option<usize>,
+    to: usize,
+    start: f32,
+    speed: f32,
+}
+
+impl RunLeg {
+    /// Metres covered `t` seconds after contact (0 before he leaves).
+    fn covered(&self, t: f32) -> f32 {
+        ((t - self.start) * self.speed).max(0.0)
+    }
+
+    /// Ground position `d` metres along the run.
+    fn point(&self, field: &FieldSpec, d: f32) -> Vec3 {
+        let mut at = self.from.map_or(Vec3::ZERO, |b| field.bag(b));
+        let mut left = d;
+        let first = self.from.map_or(0, |b| b + 1);
+        for b in first..=self.to {
+            let next = field.bag(b);
+            let leg = Vec2::new(next.x - at.x, next.z - at.z).length();
+            if left <= leg {
+                return at.lerp(next, if leg > 0.0 { left / leg } else { 1.0 });
+            }
+            left -= leg;
+            at = next;
+        }
+        at
+    }
+}
+
+/// Where and when a throw from `pos`, leaving at `release` seconds after
+/// contact, meets the runner on `run` — or `None` if it can't: he is on his
+/// post by then (with the bang-bang margin to him), hasn't left his post
+/// yet, or the throw is longer than the park's `peg_range_m`. Solved by
+/// fixed-point iteration on the flight time (the runner is far slower than
+/// the throw, so it settles in a few rounds).
+fn peg_intercept(
+    pos: Vec3,
+    release: f32,
+    run: &RunLeg,
+    field: &FieldSpec,
+    rules: &Ruleset,
+) -> Option<Vec3> {
+    let total = field.run_len(run.from, run.to);
+    let flat = |p: Vec3| Vec2::new(p.x - pos.x, p.z - pos.z).length();
+    let mut t = release;
+    let mut at = run.point(field, run.covered(t).min(total));
+    for _ in 0..8 {
+        t = release + flat(at) / rules.pace.throw_speed;
+        at = run.point(field, run.covered(t).min(total));
+    }
+    let d = run.covered(t);
+    let safe_by = total - rules.pace.runner_margin_secs * run.speed;
+    (d > 0.0 && d < safe_by && flat(at) <= rules.counts.peg_range_m).then_some(at)
+}
+
+/// The peg-out play for a fair ball gathered at `pos`, `gather_time` seconds
+/// after contact. Forced runners (lead first) and the batter run for the
+/// next post; the throw goes at the first one it can reach off his post — a
+/// pegged forced runner is a fielder's choice, a pegged batter an out —
+/// else the batter takes every post a throw there can't beat (the same race
+/// as [`resolve_gathered`], since a throw at a runner on his post is no
+/// out). Non-forced runners stay touching their posts. Deterministic; the
+/// throw runs at the thrower's arm via `rules` ([`Ruleset::with_arm`]).
+pub fn resolve_peg(
+    pos: Vec3,
+    gather_time: f32,
+    bases: &Bases,
+    runners_going: bool,
+    field: &FieldSpec,
+    rules: &Ruleset,
+) -> PegPlay {
+    let pace = &rules.pace;
+    let release = gather_time + pace.throw_transfer_secs;
+    let lead = lead_force(bases, field);
+    // Forced runners, lead first: the one headed for bag `b` left `b - 1`.
+    for b in (1..=lead).rev() {
+        let run = RunLeg {
+            from: Some(b - 1),
+            to: b,
+            start: pace.reaction_secs
+                - if runners_going {
+                    pace.hit_and_run_jump_secs
+                } else {
+                    0.0
+                },
+            speed: pace.runner_speed * forced_speed(bases, b),
+        };
+        if let Some(aim) = peg_intercept(pos, release, &run, field, rules) {
+            return PegPlay {
+                outcome: Outcome::FieldersChoice { out_base: b },
+                base: b,
+                aim,
+                peg: true,
+            };
+        }
+    }
+    let batter = RunLeg {
+        from: None,
+        to: 0,
+        start: pace.reaction_secs,
+        speed: pace.runner_speed * forced_speed(bases, 0),
+    };
+    if let Some(aim) = peg_intercept(pos, release, &batter, field, rules) {
+        return PegPlay {
+            outcome: Outcome::Out(OutKind::Pegged),
+            base: 0,
+            aim,
+            peg: true,
+        };
+    }
+    // Nobody to peg: the batter takes the posts a throw can't beat him to.
+    let throw_at =
+        |p: Vec3| release + Vec2::new(p.x - pos.x, p.z - pos.z).length() / pace.throw_speed;
+    let reaches = |k: usize| pace.reaction_secs + field.run_len(None, k - 1) / batter.speed;
+    let mut n = 1;
+    while n < field.base_count()
+        && reaches(n + 1) <= throw_at(field.bag(n)) + pace.runner_margin_secs
+    {
+        n += 1;
+    }
+    // He runs for every post a throw *there* can't beat — but a throw at
+    // *him* can be quicker than a throw to the post (a fielder beside the
+    // fence pegs him mid-leg). The first leg he can be hit on cuts him
+    // down, with the runners ahead keeping the posts he had taken.
+    for j in 1..n {
+        let leg = RunLeg {
+            from: Some(j - 1),
+            to: j,
+            start: reaches(j),
+            speed: batter.speed,
+        };
+        if let Some(aim) = peg_intercept(pos, release, &leg, field, rules) {
+            return PegPlay {
+                outcome: Outcome::Out(OutKind::Stretching { advanced: j as u32 }),
+                base: j,
+                aim,
+                peg: true,
+            };
+        }
+    }
+    PegPlay {
+        outcome: Outcome::Hit(n as u32),
+        base: n - 1,
+        aim: field.bag(n - 1),
+        peg: false,
+    }
+}
+
 /// An infielder's throw to first beating the batter by under this many
 /// seconds is a hurried one.
 pub const ERROR_HURRY_SECS: f32 = 0.15;
@@ -388,6 +559,10 @@ pub fn resolve_thrown(
     field: &FieldSpec,
     rules: &Ruleset,
 ) -> Outcome {
+    // Yard rules: no forces at the bags — the throw goes at a runner.
+    if rules.counts.peg_outs {
+        return resolve_peg(pos, throw_time, bases, runners_going, field, rules).outcome;
+    }
     let throw_at = |p: Vec3| {
         throw_time
             + rules.pace.throw_transfer_secs

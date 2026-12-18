@@ -28,9 +28,9 @@ const STAGE_FRAMES: u64 = 15_000;
 
 /// A rig that has broken this far (metres, horizontal) off a bag has clearly
 /// left it — comfortably past the normal pre-pitch lead
-/// (`rules::LEAD_NORMAL_M` = 2.2 m), so a lead alone can never trip the
+/// (`rules::LEAD_NORMAL_M` = 3.3 m, plus a 2 m secondary lead), so a lead alone can never trip the
 /// assertion.
-const BROKEN_OFF_BAG: f32 = 2.5;
+const BROKEN_OFF_BAG: f32 = 7.5;
 
 #[derive(Resource, Default)]
 struct Stage(usize);

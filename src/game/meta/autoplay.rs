@@ -8,7 +8,7 @@
 //! contact grades, balls in play) and a `frames` summary (real frame-time
 //! percentiles), so two runs diff as data rather than by eye.
 //!
-//! The module also carries the always-on wasm **beacon**: two console
+//! The module also carries the always-on wasm **beacon**: console
 //! breadcrumbs (`bb-state …`, `bb-first-pitch`) that browser automation
 //! watches to prove the real input path works end to end. The beacon is
 //! independent of the autoplay feature — it must fire on a normal build
@@ -399,8 +399,12 @@ pub use drive::AutoplayPlugin;
 mod beacon {
     use bevy::prelude::*;
 
-    use crate::game::GameState;
-    use crate::game::flow::{Phase, Play};
+    use bevy_rapier3d::prelude::Velocity;
+
+    use crate::game::ball::Baseball;
+    use crate::game::flow::{LiveBallEvent, Phase, Play, PlayBanner, swing_dt_at_contact_ms};
+    use crate::game::rules::Bases;
+    use crate::game::{GameState, ScoreBoard};
 
     #[cfg(target_arch = "wasm32")]
     fn log(msg: &str) {
@@ -444,6 +448,14 @@ mod beacon {
         log("bb-state menu");
     }
 
+    /// The pause board opening. Deliberately not a `bb-state` line: a
+    /// script waiting on state changes must not mistake a pause (the page
+    /// losing focus pauses the game) for the game ending. Resuming logs
+    /// `bb-state playing` again.
+    fn on_paused() {
+        log("bb-paused");
+    }
+
     fn on_game_over() {
         log("bb-state game-over");
     }
@@ -476,6 +488,97 @@ mod beacon {
         }
     }
 
+    /// Per pitch, at release: how long until a swing pressed then would be
+    /// dead on time, and which pitch it is. It lets a play-test driver bat
+    /// through the real keyboard or touch path with human-like timing
+    /// (tools/playtest_kit.js) instead of swinging blind.
+    fn pitch_beacon(
+        play: Res<Play>,
+        ball_q: Query<(&Transform, &Velocity), With<Baseball>>,
+        mut was_live: Local<bool>,
+    ) {
+        let live = play.phase == Phase::Pitch;
+        if live
+            && !*was_live
+            && let Ok((tf, vel)) = ball_q.single()
+        {
+            let dt = swing_dt_at_contact_ms(tf.translation.z, vel.linvel.z);
+            let kind = play
+                .pitch_kind()
+                .map_or_else(|| "?".to_string(), |k| format!("{k:?}"));
+            log(&format!("bb-pitch press_in_ms={:.0} kind={kind}", -dt));
+        }
+        *was_live = live;
+    }
+
+    /// Every umpire call and banner, as the player reads it: the event log
+    /// a play test checks the rules against.
+    fn call_beacon(mut banners: MessageReader<PlayBanner>) {
+        for banner in banners.read() {
+            log(&format!("bb-call {}", banner.text));
+        }
+    }
+
+    /// What happened on the grass, as fielding reports it: the catch, the
+    /// first bounce, each throw (and the base it went to) and the ball
+    /// coming to rest in a glove. With the contact line these time every
+    /// step of a play, so a fielder who stood on the ball shows as a gap.
+    fn live_ball_beacon(mut events: MessageReader<LiveBallEvent>) {
+        for event in events.read() {
+            match *event {
+                LiveBallEvent::Caught { pos, .. } => {
+                    log(&format!("bb-live caught x={:.0} z={:.0}", pos.x, pos.z));
+                }
+                LiveBallEvent::Landed { pos } => {
+                    log(&format!("bb-live landed x={:.0} z={:.0}", pos.x, pos.z));
+                }
+                LiveBallEvent::Thrown {
+                    pos,
+                    base,
+                    race_time,
+                    ..
+                } => log(&format!(
+                    "bb-live thrown x={:.0} z={:.0} base={} race={race_time:.2}",
+                    pos.x,
+                    pos.z,
+                    base + 1
+                )),
+                LiveBallEvent::Settled => log("bb-live settled"),
+            }
+        }
+    }
+
+    /// The scoreboard and bases whenever either changes, e.g.
+    /// `bb-score T1 away=0 home=0 b=1 s=2 o=1 on=1-3`.
+    fn score_beacon(score: Res<ScoreBoard>, bases: Res<Bases>, mut last: Local<String>) {
+        if !score.is_changed() && !bases.is_changed() {
+            return;
+        }
+        let on: String = (0..bases.count())
+            .map(|b| {
+                if bases.is_occupied(b) {
+                    char::from_digit(b as u32 + 1, 10).unwrap_or('?')
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let line = format!(
+            "bb-score {}{} away={} home={} b={} s={} o={} on={on}",
+            if score.top_of_inning { 'T' } else { 'B' },
+            score.inning,
+            score.away_runs,
+            score.home_runs,
+            score.balls,
+            score.strikes,
+            score.outs,
+        );
+        if line != *last {
+            log(&line);
+            *last = line;
+        }
+    }
+
     pub struct WebBeaconPlugin;
 
     impl Plugin for WebBeaconPlugin {
@@ -483,11 +586,21 @@ mod beacon {
             app.init_resource::<FirstPitchFired>()
                 .add_systems(OnEnter(GameState::Playing), on_playing)
                 .add_systems(OnEnter(GameState::MainMenu), on_menu)
+                .add_systems(OnEnter(GameState::Paused), on_paused)
                 .add_systems(OnEnter(GameState::GameOver), on_game_over)
                 .add_systems(crate::game::game_start(), reset_first_pitch)
                 .add_systems(
                     Update,
-                    (first_pitch, walk_up_beacon, contact_beacon, intro_beacon)
+                    (
+                        first_pitch,
+                        walk_up_beacon,
+                        contact_beacon,
+                        intro_beacon,
+                        pitch_beacon,
+                        call_beacon,
+                        score_beacon,
+                        live_ball_beacon,
+                    )
                         .run_if(in_state(GameState::Playing)),
                 );
         }

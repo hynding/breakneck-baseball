@@ -102,6 +102,11 @@ pub struct BatterGhost;
 /// [`take_leadoffs`] parks him there. The runner's `base` is left untouched
 /// while breaking, so resolution ([`run_out_pending_call`] / [`sync_runners`])
 /// re-paths from his true origin bag.
+/// How far toward the next bag a [`Breaking::Halfway`] runner reads the ball
+/// from, as a fraction of the leg ([`rules::read_depth`]).
+#[derive(Component, Clone, Copy)]
+struct ReadDepth(f32);
+
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Breaking {
     /// Running for the next bag on contact.
@@ -281,17 +286,29 @@ fn take_leadoffs(
                 continue;
             }
         }
-        let target = if dueling && Some(runner.base) == candidate {
-            let next = base_pos(&field, runner.base + 1);
+        let target = if dueling {
+            let is_candidate = Some(runner.base) == candidate;
+            let next = next_bag_pos(&field, runner.base);
             let dir = (next - bag).normalize_or_zero();
-            if play.phase == Phase::Pitch && play.runners_going() {
+            if is_candidate && play.phase == Phase::Pitch && play.runners_going() {
                 // He's off with the pitch — the catcher's throw (above)
                 // or the call on a ball in play repaths him from here.
                 intent.target = Some(next);
                 intent.speed = ruleset.pace.runner_speed * legs(l);
                 continue;
             }
-            bag + dir * lead.lead_m
+            // Everybody leads, not only the man who might steal; and
+            // everybody takes his secondary lead with the pitch. Leads are
+            // regulation metres: a short yard leg never gives up more than
+            // a quarter of itself.
+            let shown = rules::shown_lead_m(
+                field.base_count().saturating_sub(runner.base),
+                runner.base == 0,
+                is_candidate,
+                lead.lead_m,
+                play.phase == Phase::Pitch,
+            );
+            bag + dir * shown.min(bag.distance(next) * 0.25)
         } else {
             bag
         };
@@ -363,22 +380,80 @@ const RETIRED_WALK_M: f32 = 5.0;
 /// His walk, as a fraction of `pace.runner_speed`.
 const RETIRED_WALK_SPEED: f32 = 0.35;
 
-/// Drops an arriving runner into the slide for the last couple of metres of
-/// the final leg of his path — pure presentation on top of the same
-/// [`MoveIntent`] locomotion.
+/// The bags a throw has gone to on this ball in play: where there is a play
+/// on a runner, which is the only place he slides.
+#[derive(Resource, Default)]
+struct PlaysAt(Vec<usize>);
+
+fn note_plays_at(
+    play: Res<Play>,
+    mut events: MessageReader<LiveBallEvent>,
+    mut plays: ResMut<PlaysAt>,
+) {
+    if !matches!(play.phase, Phase::InPlay | Phase::Result) {
+        if !plays.0.is_empty() {
+            plays.0.clear();
+        }
+        events.clear();
+        return;
+    }
+    for event in events.read() {
+        if let LiveBallEvent::Thrown { base, .. } = *event
+            && !plays.0.contains(&base)
+        {
+            plays.0.push(base);
+        }
+    }
+}
+
+/// Does a runner arriving at `bag` slide? Only where the defense is making
+/// a play on him: a throw has gone to that bag. A runner who gets there
+/// with no throw comes in standing, and a batter running out a ball to
+/// first runs through the bag instead of sliding into it (per
+/// docs/BASEBALL.md, "Sliding"; the 2026-12-18 fundamentals audit counted
+/// 79 slides into first on base hits and none at the plate).
+fn slides_into(
+    bag: usize,
+    play_at: &[usize],
+    stops_here: bool,
+    running_out_to_first: bool,
+) -> bool {
+    play_at.contains(&bag) && stops_here && !running_out_to_first
+}
+
+/// Drops an arriving runner into the slide for the last couple of metres
+/// when there is a play on him at that bag ([`slides_into`]): pure
+/// presentation on top of the same [`MoveIntent`] locomotion.
 #[allow(clippy::type_complexity)]
 fn slide_into_base(
+    field: Res<FieldSpec>,
+    plays: Res<PlaysAt>,
     movers: Query<(Entity, &BasePath, &MoveIntent, &Transform, Option<&Playing>), With<Runner>>,
     mut commands: Commands,
 ) {
+    if plays.0.is_empty() {
+        return;
+    }
+    let flat = |v: Vec3| Vec2::new(v.x, v.z);
     for (entity, path, intent, tf, playing) in &movers {
         let Some(target) = intent.target else {
             continue;
         };
-        let last_leg = path.next >= path.waypoints.len();
-        let close = (tf.translation - target).length() < SLIDE_RANGE;
+        let home = field.base_count();
+        let Some(bag) = (0..=home).find(|&b| flat(field.bag(b)).distance(flat(target)) < 0.6)
+        else {
+            continue;
+        };
+        // The plate is a stop even for a runner whose path carries on to
+        // the dugout after he scores.
+        let stops_here = path.next >= path.waypoints.len() || bag == home;
+        // Coming up the line from home, not diving back from second.
+        let running_out = bag == 0
+            && flat(tf.translation).distance(flat(field.home_touch()))
+                < flat(target).distance(flat(field.home_touch()));
+        let close = flat(tf.translation).distance(flat(target)) < SLIDE_RANGE;
         let sliding = playing.is_some_and(|p| p.clip == AnimClip::Slide);
-        if last_leg && close && !sliding {
+        if close && !sliding && slides_into(bag, &plays.0, stops_here, running_out) {
             commands
                 .entity(entity)
                 .insert(Playing::new(AnimClip::Slide));
@@ -815,6 +890,7 @@ fn break_runners(
     mut events: MessageReader<BallInPlayEvent>,
     score: Res<ScoreBoard>,
     bases: Res<Bases>,
+    field: Res<FieldSpec>,
     mut runners: Query<(Entity, &Runner)>,
     mut commands: Commands,
 ) {
@@ -829,7 +905,11 @@ fn break_runners(
                     commands.entity(entity).insert(Breaking::GoNow);
                 }
                 RunnerBreak::Halfway => {
-                    commands.entity(entity).insert(Breaking::Halfway);
+                    let to_home = field.base_count().saturating_sub(runner.base);
+                    commands.entity(entity).insert((
+                        Breaking::Halfway,
+                        ReadDepth(rules::read_depth(to_home, ev.contact_class)),
+                    ));
                 }
                 // Tag-ups hold the bag; take_leadoffs parks them there.
                 RunnerBreak::TagUp => {
@@ -890,6 +970,7 @@ fn drive_breaks(
         (
             &Runner,
             &Breaking,
+            Option<&ReadDepth>,
             &Transform,
             &mut MoveIntent,
             Option<&Legs>,
@@ -897,12 +978,12 @@ fn drive_breaks(
         Without<BasePath>,
     >,
 ) {
-    for (runner, breaking, tf, mut intent, l) in &mut runners {
+    for (runner, breaking, depth, tf, mut intent, l) in &mut runners {
         let bag = base_pos(&field, runner.base);
         let next = next_bag_pos(&field, runner.base);
         let target = match breaking {
             Breaking::GoNow => next,
-            Breaking::Halfway => bag.lerp(next, 0.5),
+            Breaking::Halfway => bag.lerp(next, depth.map_or(0.5, |d| d.0)),
             Breaking::Retreat => bag,
         };
         if (tf.translation - target).length() > 0.25 {
@@ -993,29 +1074,36 @@ pub struct RunnerPlugin;
 
 impl Plugin for RunnerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<RunnersSettled>().add_systems(
-            Update,
-            (
-                batter_runs,
-                retire_foul_ghosts,
-                break_runners,
-                tick_run_delays,
-                run_out_pending_call,
-                sync_runners,
-                clear_breaks,
-                read_break_reads,
-                drive_breaks,
-                advance_paths,
-                clear_departed,
-                take_leadoffs,
-                slide_into_base,
-                track_settled,
-                batter_walks_off,
-                batter_returns,
-            )
-                .chain()
-                .in_set(crate::game::GameplayOrder::Runners)
-                .run_if(in_state(GameState::Playing)),
-        );
+        app.init_resource::<RunnersSettled>()
+            .init_resource::<PlaysAt>()
+            .add_systems(
+                Update,
+                (
+                    batter_runs,
+                    retire_foul_ghosts,
+                    break_runners,
+                    tick_run_delays,
+                    run_out_pending_call,
+                    sync_runners,
+                    clear_breaks,
+                    read_break_reads,
+                    drive_breaks,
+                    advance_paths,
+                    clear_departed,
+                    take_leadoffs,
+                    note_plays_at,
+                    slide_into_base,
+                    track_settled,
+                    batter_walks_off,
+                    batter_returns,
+                )
+                    .chain()
+                    .in_set(crate::game::GameplayOrder::Runners)
+                    .run_if(in_state(GameState::Playing)),
+            );
     }
 }
+
+#[cfg(test)]
+#[path = "runner.test.rs"]
+mod tests;

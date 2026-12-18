@@ -441,7 +441,11 @@ pub(super) fn update_inning_text(
 }
 
 pub(super) fn update_score_text(hud: Res<HudScore>, mut query: Query<&mut Text, With<ScoreText>>) {
-    if !hud.is_changed() {
+    // A freshly spawned line is empty, and a second game of the session
+    // starts from the same 0-0 the resource already holds, so nothing
+    // "changed": the line stayed blank until the first call (play test
+    // 2026-12-18). An empty line is always due a write.
+    if !hud.is_changed() && !query.iter().any(|text| text.0.is_empty()) {
         return;
     }
     let score = &hud.shown;

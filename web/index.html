@@ -157,6 +157,16 @@
         <button class="reload" onclick="document.getElementById('touch-note').classList.add('hidden'); document.querySelector('canvas')?.focus()">Play</button>
     </div>
 
+    <script>
+        // Play-test kit (input driver, event log, play recorder): only with
+        // ?playtest in the URL. See .claude/skills/playtester/SKILL.md.
+        if (new URLSearchParams(location.search).has('playtest')) {
+            const kit = document.createElement('script');
+            kit.src = './playtest-kit.js';
+            document.head.appendChild(kit);
+        }
+    </script>
+
     <script type="module">
         import init from './out/breakneck-baseball.js';
 
