@@ -194,6 +194,14 @@ pub struct JerseyQuad {
     face: JerseyFace,
 }
 
+impl JerseyQuad {
+    /// The rig root this quad belongs to (it stays the same after the quad
+    /// re-parents onto a bone).
+    pub fn rig(&self) -> Entity {
+        self.rig
+    }
+}
+
 /// Shared quad meshes plus the transparent placeholder material quads spawn
 /// with (never fully invisible on wasm — the update system paints them on
 /// the first frame anyway).
@@ -220,7 +228,7 @@ pub fn make_assets(
     JerseyAssets {
         back: meshes.add(Rectangle::new(0.46, 0.46)),
         chest: meshes.add(Rectangle::new(0.20, 0.20)),
-        shoulder: meshes.add(Rectangle::new(0.14, 0.14)),
+        shoulder: meshes.add(Rectangle::new(0.10, 0.10)),
         placeholder: materials.add(StandardMaterial {
             base_color: Color::srgba(1.0, 1.0, 1.0, 0.01),
             alpha_mode: AlphaMode::Blend,
@@ -279,18 +287,22 @@ pub fn attach_jerseys(commands: &mut Commands, rig: Entity, assets: &JerseyAsset
 /// torso instead of floating at the root's rest pose. Tolerates rigs with no
 /// quads at all (umpires — [`attach_jerseys`] is never called for them).
 ///
-/// The two `UpperArm` bones are *not* mirror images of each other in the rig
-/// contract: `tools/build_player.py`'s bone table gives `UpperArm.L` and
-/// `UpperArm.R` the same rest rotation (only their translation's X sign
-/// differs), confirmed by the exported glTF's node rotations. So both
-/// shoulder quads take the *same* yaw — mirroring the sign (as a naive "L
-/// vs R" symmetry assumption would suggest) turns `ShoulderR`'s face 180°
-/// from where it belongs, which back-face-culling then exposes as the
-/// quad's reverse (mirrored) side at some camera angles instead of hiding
-/// it. Verified empirically by isolating each quad (moving the other three
-/// off-screen) under the close duel camera on both wgpu/Metal and
-/// wasm/WebGL2: with matching signs both shoulders honestly cull from the
-/// front, like `Back` does.
+/// The shoulder numbers sit flat on the outside of each sleeve. The two
+/// `UpperArm` bones share one rest rotation (180° about X; only their
+/// translation's X sign differs), so local X is world X on both arms and
+/// the outside of the right sleeve is local -X: the right patch mirrors the
+/// left one's offset and yaw. They used to sit on the arm's centre line,
+/// edge-on and 9 cm behind it, which stuck out of the sleeve like a number
+/// coming unstitched (play test 2026-12-19; guard
+/// `tests/e2e/gltf_rig.rs::shoulder_numbers_lie_on_the_outside_of_the_sleeves`).
+/// How far the sleeve's outside face stands from the upper-arm bone's axis
+/// (the sleeve is a ~6.6 cm-radius tube, `tools/build_player.py`), plus a
+/// few millimetres so the patch doesn't z-fight it.
+const SLEEVE_PATCH_OUT: f32 = 0.071;
+/// How far down the arm from the shoulder joint the patch is centred: the
+/// middle of the sleeve.
+const SLEEVE_PATCH_DOWN: f32 = 0.09;
+
 fn mount_jerseys_on_bones(
     mut commands: Commands,
     newly_wired: Query<(Entity, &RigBones), Added<RigBones>>,
@@ -320,8 +332,20 @@ fn mount_jerseys_on_bones(
                 // as painted on the torso's *side* face at oblique angles
                 // (playtest 2026-08-20, TODO 8).
                 JerseyFace::Number => (bones.spine, Vec3::new(0.0, 0.20, 0.14), 0.0),
-                JerseyFace::ShoulderL => (bones.upper_arm_l, Vec3::new(0.0, -0.04, 0.09), half),
-                JerseyFace::ShoulderR => (bones.upper_arm_r, Vec3::new(0.0, -0.04, -0.09), half),
+                // Sewn on the outside of each sleeve, facing away from the
+                // body. The arm bones are turned 180° about X (+Y runs down
+                // the arm, +Z points back) but keep world X, so the outside
+                // of the left sleeve is local +X and of the right one -X.
+                JerseyFace::ShoulderL => (
+                    bones.upper_arm_l,
+                    Vec3::new(SLEEVE_PATCH_OUT, SLEEVE_PATCH_DOWN, 0.0),
+                    half,
+                ),
+                JerseyFace::ShoulderR => (
+                    bones.upper_arm_r,
+                    Vec3::new(-SLEEVE_PATCH_OUT, SLEEVE_PATCH_DOWN, 0.0),
+                    -half,
+                ),
             };
             commands
                 .entity(child)

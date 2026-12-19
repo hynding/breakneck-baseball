@@ -1205,6 +1205,7 @@ impl Plugin for FlowPlugin {
                     crate::game::batting::adapt_swings,
                     pitch::pitch_live,
                     pitch::catcher_receives,
+                    pitch::hold_gloved_pitch,
                     live::in_play,
                     live::announce_wall_bang,
                     live::resolve_live_play,

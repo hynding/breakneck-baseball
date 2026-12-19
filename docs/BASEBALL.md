@@ -306,6 +306,25 @@ and is back before the next batter is set. Backups are positioning only so
 far: a throwing error does sail past the bag, but the call is the rules' and
 nobody is yet scripted to run the ball down from the backup spot.
 
+## Who takes the ball (coaching conventions)
+
+Fly-ball priority is taught the same way at every level: the centre fielder
+has priority over everyone, outfielders over infielders, and a fielder
+coming in on a ball over one going back for it ("the player behind has
+priority over the player in front"), because a fly ball is easier to catch
+moving forward than moving back (Mason, *Popups*; Wikipedia, *Center
+fielder*: the centre fielder "has the authority to call off the corner
+fielders"). Once a ball gets by the man playing
+it, it belongs to whoever it rolls to, usually the fielder backing him up.
+
+The game races every fielder to the ball and hands a fielder who has to go
+back more than 3 m a 0.75 s handicap (`fielding::call_off_penalty`), so a
+middle infielder drifting out no longer takes a liner from the centre
+fielder charging in. Once the ball is rolling, a free fielder who can get
+his glove on it 0.5 s sooner than the chaser takes it over
+(`rules::ground_reach_secs`). When the play is over, the men on the bags
+and the one holding the ball stay put for a second before they jog back.
+
 ## Pitch mix by count (RotoWire usage tables; FanGraphs)
 
 | Fact | Real | In the game |
@@ -616,6 +635,8 @@ CLAUDE.md's architecture notes for how each maps.
 
 ## Sources
 
+- [Wikipedia — Center fielder](https://en.wikipedia.org/wiki/Center_fielder) (fly-ball priority)
+- [Mason (UNC) — Popups](https://mason.web.unc.edu/2018/10/popups/) (priority order; the player behind has priority)
 - [Wikipedia — Major League Baseball uniforms](https://en.wikipedia.org/wiki/Major_League_Baseball_uniforms)
 - [Baseball-Reference Bullpen — Bat](https://www.baseball-reference.com/bullpen/Bat)
 - [Wikipedia — Hitting mechanics](https://en.wikipedia.org/wiki/Hitting_mechanics)

@@ -155,3 +155,25 @@ fn the_wind_report_reads_from_the_plate() {
         "WIND 5 IN FROM CF"
     );
 }
+
+#[test]
+fn a_rolling_ball_reaches_the_man_in_its_path_before_the_man_behind_it() {
+    // Mid-play, as `fielding` asks it: nobody needs a first step.
+    let pace = PaceTuning {
+        reaction_secs: 0.0,
+        ..PaceTuning::default()
+    };
+    // Rolling out to centre at 12 m/s from 75 m deep.
+    let pos = Vec3::new(-3.0, 0.0, 75.0);
+    let vel = Vec3::new(0.0, 0.0, 12.0);
+    let in_path = ground_reach_secs(Vec3::new(-3.0, 0.0, 77.0), pos, vel, &pace);
+    let behind = ground_reach_secs(Vec3::new(-5.0, 0.0, 61.0), pos, vel, &pace);
+    assert!(
+        in_path < 0.5,
+        "the man it rolls to has it at once: {in_path}"
+    );
+    assert!(
+        behind > in_path + 1.0,
+        "the man chasing from behind is late: {behind}"
+    );
+}

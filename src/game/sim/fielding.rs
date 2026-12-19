@@ -47,6 +47,28 @@ const THROW_SPEED: f32 = 16.0;
 pub(crate) const AUTO_THROW_DELAY: f32 = 0.6;
 /// How far beyond the landing spot the backup fielder stations itself.
 const BACKUP_DEPTH: f32 = 6.0;
+/// A fielder who has to go back more than this (further from the plate than
+/// he starts) on a ball is "going back" for it, and gives way to one coming
+/// in (per docs/BASEBALL.md, "Who takes the ball").
+const GOING_BACK_M: f32 = 3.0;
+/// The head start a fielder coming in gets over one going back when they
+/// race for the same ball: the man coming in calls him off unless the one
+/// going back would be there this much sooner.
+const CALL_OFF_SECS: f32 = 0.75;
+/// Once the ball is rolling, another free fielder takes it over from the
+/// chaser when he can get his glove on it at least this much sooner — the
+/// ball that gets by the chaser and rolls to the man backing him up is his.
+const HANDOFF_SECS: f32 = 0.5;
+/// The hand-off waits this long after the first bounce, while the ball's
+/// skips settle into a roll the prediction can read (a fresh bounce sheds
+/// speed much faster than a roll), unless the ball is already at the other
+/// man's feet ([`HANDOFF_AT_FEET_M`]).
+const HANDOFF_SETTLE_SECS: f32 = 0.5;
+const HANDOFF_AT_FEET_M: f32 = 3.0;
+/// How long a fielder on a bag (or with the ball) stays put when the play
+/// is over, before he jogs back to his spot: he does not turn and run the
+/// instant the ball is in his glove.
+const BAG_HOLD_SECS: f32 = 1.0;
 /// How far behind a bag its backup man sets up, on the line the throw will
 /// come in on (per docs/BASEBALL.md, "Backing up and the pitcher's job").
 const BAG_BACKUP_DEPTH: f32 = 9.0;
@@ -111,6 +133,10 @@ pub(crate) struct ActivePlay {
     /// runner holding halfway on a ball in the air goes from there once it
     /// drops (`rules::read_extra_base`). Cleared on every new contact.
     landed_at: Option<f32>,
+    /// Fielders who were on a bag or had the ball when the play ended, and
+    /// when they leave for their spots ([`release_bag_men`]).
+    held: Vec<Entity>,
+    release_at: Option<f32>,
 }
 
 impl ActivePlay {
@@ -232,6 +258,20 @@ fn cap_loose_ball(target: Vec3, field: &FieldSpec, margin: f32) -> Vec3 {
     crate::game::park::keep_fielder_out(&walls, capped, margin)
 }
 
+/// The handicap a fielder racing for a ball at `to` from `from` carries when
+/// he has to go back for it: the man coming in has the better view and
+/// calls him off, so an infielder drifting out does not take a ball from
+/// the centre fielder charging in on it (per docs/BASEBALL.md, "Who takes
+/// the ball").
+fn call_off_penalty(from: Vec3, to: Vec3) -> f32 {
+    let depth = |p: Vec3| Vec2::new(p.x, p.z).length();
+    if depth(to) - depth(from) > GOING_BACK_M {
+        CALL_OFF_SECS
+    } else {
+        0.0
+    }
+}
+
 /// World position of covered base `base` (`base_count()` = home plate).
 fn cover_pos(field: &FieldSpec, base: usize) -> Vec3 {
     field.bag(base)
@@ -350,7 +390,7 @@ fn assign_on_contact(
         let down = knocked
             .get(fielder)
             .map_or(0.0, |k| (k.until - now).max(0.0));
-        rules::catch_time(from, to, &own) + down
+        rules::catch_time(from, to, &own) + down + call_off_penalty(from, to)
     };
     for ev in events.read() {
         // Everyone, ranked by how soon they could reach the landing point.
@@ -622,8 +662,48 @@ fn chase_and_gather(
         return;
     }
 
-    // Ground ball: run at the real ball until it's in reach, then gather it
-    // into the hold — the throw decision comes in `hold_and_throw`.
+    // Ground ball: whoever can get his glove on it first takes it. The chaser
+    // was picked at contact; a ball that skips past him, or rolls to the man
+    // backing him up, is the other man's — nobody runs by a ball so a team
+    // mate further away can come and get it.
+    let ground_secs = |fielder: Entity, from: Vec3| {
+        let mut own = ruleset.pace.clone();
+        own.fielder_speed = chase_speed(&grades, fielder, &ruleset.pace);
+        // Mid-play everyone is already reading the ball: no first step.
+        own.reaction_secs = 0.0;
+        rules::ground_reach_secs(from, ball_pos, ball_vel.linvel, &own)
+    };
+    let chaser_secs = ground_secs(chaser, chaser_pos);
+    let settled = active
+        .landed_at
+        .is_some_and(|at| play.since_contact(time.elapsed_secs()) - at > HANDOFF_SETTLE_SECS);
+    let takeover = fielders
+        .iter()
+        .filter(|(e, tf, _)| {
+            *e != chaser
+                && !knocked.contains(*e)
+                && !active.cover.iter().any(|(_, c)| c == e)
+                && (settled || horizontal_distance(tf.translation, ball_pos) < HANDOFF_AT_FEET_M)
+        })
+        .map(|(e, tf, _)| (e, ground_secs(e, tf.translation)))
+        .filter(|(_, secs)| *secs + HANDOFF_SECS < chaser_secs)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    if let Some((next, _)) = takeover {
+        // The old chaser trails the ball now, in case it gets by again.
+        let roll = Vec3::new(ball_vel.linvel.x, 0.0, ball_vel.linvel.z).normalize_or_zero();
+        let trail = cap_loose_ball(ball_pos + roll * BACKUP_DEPTH, &field, GROUND_FENCE_MARGIN);
+        if let Ok((_, _, mut intent)) = fielders.get_mut(chaser) {
+            intent.target = Some(trail);
+        }
+        active.state = PlayState::Chasing {
+            chaser: next,
+            bounced: true,
+        };
+        return;
+    }
+
+    // Run at the real ball until it's in reach, then gather it into the
+    // hold — the throw decision comes in `hold_and_throw`.
     if d < REACH && ball_pos.y < 1.2 {
         ball_vel.linvel = Vec3::ZERO;
         ball_vel.angvel = Vec3::ZERO;
@@ -969,28 +1049,34 @@ fn steer_chaser(
 }
 
 /// During the result pause, everyone jogs back to their spot.
+/// The men on the bags, and the one with the ball, hold where they are for
+/// [`BAG_HOLD_SECS`] first ([`release_bag_men`] sends them).
 fn return_to_spots(
+    time: Res<Time>,
     play: Res<Play>,
     field: Res<FieldSpec>,
     mut active: ResMut<ActivePlay>,
     ruleset: Res<Ruleset>,
-    mut fielders: Query<(&Fielder, &Transform, &mut MoveIntent)>,
+    mut fielders: Query<(Entity, &Fielder, &Transform, &mut MoveIntent)>,
 ) {
     if play.phase != Phase::Result || active.state == PlayState::Idle {
         return;
     }
     active.state = PlayState::Idle;
+    let mut held: Vec<Entity> = active.cover.iter().map(|&(_, e)| e).collect();
+    held.extend(active.possessor);
     active.cover.clear();
-    for (fielder, tf, mut intent) in &mut fielders {
+    for (entity, fielder, tf, mut intent) in &mut fielders {
         let Some(spot) = field.fielder_positions.get(fielder.index) else {
             continue;
         };
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
-        if away > 0.3 {
-            intent.target = Some(*spot);
-            // A jog for the man who is close, a run for the one who backed
-            // up a bag across the field: everyone is set before the pitch.
-            intent.speed = (away / RETURN_SECS).clamp(RETURN_SPEED, ruleset.pace.fielder_speed);
+        if away > 0.3 && held.contains(&entity) {
+            // On the bag, or holding the ball: stay put for a beat. A man
+            // still running to his bag stops where he is.
+            intent.target = None;
+        } else if away > 0.3 {
+            send_to_spot(&mut intent, away, *spot, &ruleset);
         } else {
             // Still (near) set — but on an instantly-resolved play (a liner
             // caught the same frame the covers went out) this fielder may
@@ -1000,6 +1086,47 @@ fn return_to_spots(
             // play and park there, and this one-shot system has already
             // consumed the state that would call him back (TODO 30).
             intent.target = None;
+        }
+    }
+    active.held = held;
+    active.release_at = Some(time.elapsed_secs() + BAG_HOLD_SECS);
+}
+
+/// Sends a fielder `away` metres from his `spot` back to it: a jog for the
+/// man who is close, a run for the one who backed up a bag across the
+/// field, so everyone is set before the pitch.
+fn send_to_spot(intent: &mut MoveIntent, away: f32, spot: Vec3, ruleset: &Ruleset) {
+    intent.target = Some(spot);
+    intent.speed = (away / RETURN_SECS).clamp(RETURN_SPEED, ruleset.pace.fielder_speed);
+}
+
+/// After their beat on the bag, the men [`return_to_spots`] held go back to
+/// their spots too — or at once, if the next pitch is already being set up.
+fn release_bag_men(
+    time: Res<Time>,
+    play: Res<Play>,
+    field: Res<FieldSpec>,
+    mut active: ResMut<ActivePlay>,
+    ruleset: Res<Ruleset>,
+    mut fielders: Query<(&Fielder, &Transform, &mut MoveIntent)>,
+) {
+    let Some(release_at) = active.release_at else {
+        return;
+    };
+    if play.phase == Phase::Result && time.elapsed_secs() < release_at {
+        return;
+    }
+    active.release_at = None;
+    for entity in std::mem::take(&mut active.held) {
+        let Ok((fielder, tf, mut intent)) = fielders.get_mut(entity) else {
+            continue;
+        };
+        let Some(spot) = field.fielder_positions.get(fielder.index) else {
+            continue;
+        };
+        let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
+        if away > 0.3 {
+            send_to_spot(&mut intent, away, *spot, &ruleset);
         }
     }
 }
@@ -1105,6 +1232,8 @@ fn reset_active(mut active: ResMut<ActivePlay>) {
     active.state = PlayState::Idle;
     active.cover.clear();
     active.possessor = None;
+    active.held.clear();
+    active.release_at = None;
 }
 
 pub struct FieldingPlugin;
@@ -1130,6 +1259,7 @@ impl Plugin for FieldingPlugin {
                     hold_and_throw,
                     receive_throw,
                     return_to_spots,
+                    release_bag_men,
                     cover_duel_throw,
                     carry_possessed_ball,
                 )

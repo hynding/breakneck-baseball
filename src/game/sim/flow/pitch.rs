@@ -985,7 +985,7 @@ pub(super) fn catcher_receives(
             *vis = Visibility::Inherited; // shouldn't have been hidden; make sure
             return; // in the dirt or over everything: play it off the backstop
         }
-        ball_tf.translation = catcher_tf.translation + Vec3::new(0.0, 0.5, 0.45);
+        ball_tf.translation = mitt_spot(catcher_tf);
         vel.linvel = Vec3::ZERO;
         vel.angvel = Vec3::ZERO;
         *vis = Visibility::Inherited;
@@ -1043,6 +1043,35 @@ pub(super) fn catcher_receives(
         play.pitch.presentational_catch = false;
         play.pitch.gloved = false;
     }
+}
+
+/// Where a received pitch sits: in the mitt, held out in front of the
+/// crouched catcher toward the plate.
+fn mitt_spot(catcher: &Transform) -> Vec3 {
+    catcher.translation + Vec3::new(0.0, 0.5, 0.45)
+}
+
+/// Keeps a gloved pitch in the mitt through the result pause. The ball is a
+/// dynamic body: once `catcher_receives` stops it and drops `InFlight`,
+/// gravity alone would pull it out of the glove onto the dirt — which read
+/// as the catcher dropping every pitch (play test 2026-12-19). The PrePitch
+/// reset takes the ball back to the mound.
+pub(super) fn hold_gloved_pitch(
+    play: Res<Play>,
+    catchers: Query<&Transform, (With<CatcherRole>, Without<Baseball>)>,
+    mut ball_q: Query<(&mut Transform, &mut Velocity), (With<Baseball>, Without<InFlight>)>,
+) {
+    if play.phase != Phase::Result || !play.pitch.gloved {
+        return;
+    }
+    let (Some(catcher_tf), Ok((mut ball_tf, mut vel))) =
+        (catchers.iter().next(), ball_q.single_mut())
+    else {
+        return;
+    };
+    ball_tf.translation = mitt_spot(catcher_tf);
+    vel.linvel = Vec3::ZERO;
+    vel.angvel = Vec3::ZERO;
 }
 
 #[cfg(test)]
