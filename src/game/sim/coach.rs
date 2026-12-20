@@ -354,7 +354,7 @@ fn build_snapshot(
                 move_target: intent.target,
             })
             .collect(),
-        fielder_spots: facts.field.fielder_positions.clone(),
+        fielder_spots: crate::game::rules::set_spots(&facts.field, &facts.bases, facts.score.outs),
         base_positions: facts.field.base_positions.clone(),
         runners: rigs
             .runners

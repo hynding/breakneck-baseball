@@ -373,11 +373,20 @@ fn assign_on_contact(
     grades: Query<&FielderGrades>,
     knocked: Query<&crate::game::traffic::Knocked>,
     catchers: Query<(), With<CatcherRole>>,
+    indices: Query<&Fielder>,
     bases: Res<rules::Bases>,
     time: Res<Time>,
     mut active: ResMut<ActivePlay>,
 ) {
     let pace = &ruleset.pace;
+    // Positions, where the park has a regular defense: then each bag has
+    // its man (docs/BASEBALL.md, "Infield duties"); otherwise the nearest
+    // free fielder takes it.
+    let roles = rules::positions(&field);
+    let role_of = |e: Entity| {
+        let i = indices.get(e).ok()?.index;
+        roles.as_ref()?.get(i).copied()
+    };
     let now = time.elapsed_secs();
     // Time for `fielder` at `from` to reach `to` at his own range — plus,
     // for one a car knocked down, the time until he is back up.
@@ -441,20 +450,24 @@ fn assign_on_contact(
         let grounder = ev.contact_class == rules::ContactClass::Grounder;
         let nobody_on = (0..bases.count()).all(|b| !bases.is_occupied(b));
         let catcher_trails = grounder && nobody_on && field.zones.is_empty();
+        let busy = role_of(chaser);
         for base in 0..=field.base_count() {
             if catcher_trails && base == field.base_count() {
                 break;
             }
             // A bag inside the fenced yard is covered from the fence.
             let spot = cover_spot(&field, base);
-            let Some(i) = free
-                .iter()
-                .enumerate()
-                .min_by(|a, b| {
-                    horizontal_distance(a.1.1, spot).total_cmp(&horizontal_distance(b.1.1, spot))
-                })
-                .map(|(i, _)| i)
-            else {
+            let duty = rules::cover_for(&field, base, target, busy)
+                .and_then(|pos| free.iter().position(|(e, _)| role_of(*e) == Some(pos)));
+            let Some(i) = duty.or_else(|| {
+                free.iter()
+                    .enumerate()
+                    .min_by(|a, b| {
+                        horizontal_distance(a.1.1, spot)
+                            .total_cmp(&horizontal_distance(b.1.1, spot))
+                    })
+                    .map(|(i, _)| i)
+            }) else {
                 break;
             };
             let (coverer, _) = free.remove(i);
@@ -470,6 +483,21 @@ fn assign_on_contact(
             if let Ok((_, _, mut intent)) = fielders.get_mut(catcher) {
                 intent.target = Some(bag_backup_spot(&field, 0, target));
                 intent.speed = chase_speed(&grades, catcher, pace);
+            }
+        }
+
+        // On a ball to the outfield, the middle infielder on its side goes
+        // out on the line to second as the cutoff man.
+        if !grounder
+            && roles.is_some()
+            && let Some(i) = free
+                .iter()
+                .position(|(e, _)| role_of(*e) == Some(rules::cutoff_for(&field, target)))
+        {
+            let (cutoff, _) = free.remove(i);
+            if let Ok((_, _, mut intent)) = fielders.get_mut(cutoff) {
+                intent.target = Some(rules::cutoff_spot(&field, target));
+                intent.speed = chase_speed(&grades, cutoff, pace);
             }
         }
 
@@ -1045,10 +1073,13 @@ fn steer_chaser(
 /// During the result pause, everyone jogs back to their spot.
 /// The men on the bags, and the one with the ball, hold where they are for
 /// [`BAG_HOLD_SECS`] first ([`release_bag_men`] sends them).
+#[allow(clippy::too_many_arguments)]
 fn return_to_spots(
     time: Res<Time>,
     play: Res<Play>,
     field: Res<FieldSpec>,
+    bases: Res<rules::Bases>,
+    score: Res<ScoreBoard>,
     mut active: ResMut<ActivePlay>,
     ruleset: Res<Ruleset>,
     mut fielders: Query<(Entity, &Fielder, &Transform, &mut MoveIntent)>,
@@ -1061,9 +1092,7 @@ fn return_to_spots(
     held.extend(active.possessor);
     active.cover.clear();
     for (entity, fielder, tf, mut intent) in &mut fielders {
-        let Some(spot) = field.fielder_positions.get(fielder.index) else {
-            continue;
-        };
+        let spot = &rules::set_spot(&field, fielder.index, &bases, score.outs);
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 && held.contains(&entity) {
             // On the bag, or holding the ball: stay put for a beat. A man
@@ -1096,10 +1125,13 @@ fn send_to_spot(intent: &mut MoveIntent, away: f32, spot: Vec3, ruleset: &Rulese
 
 /// After their beat on the bag, the men [`return_to_spots`] held go back to
 /// their spots too — or at once, if the next pitch is already being set up.
+#[allow(clippy::too_many_arguments)]
 fn release_bag_men(
     time: Res<Time>,
     play: Res<Play>,
     field: Res<FieldSpec>,
+    bases: Res<rules::Bases>,
+    score: Res<ScoreBoard>,
     mut active: ResMut<ActivePlay>,
     ruleset: Res<Ruleset>,
     mut fielders: Query<(&Fielder, &Transform, &mut MoveIntent)>,
@@ -1115,12 +1147,10 @@ fn release_bag_men(
         let Ok((fielder, tf, mut intent)) = fielders.get_mut(entity) else {
             continue;
         };
-        let Some(spot) = field.fielder_positions.get(fielder.index) else {
-            continue;
-        };
+        let spot = rules::set_spot(&field, fielder.index, &bases, score.outs);
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 {
-            send_to_spot(&mut intent, away, *spot, &ruleset);
+            send_to_spot(&mut intent, away, spot, &ruleset);
         }
     }
 }
@@ -1135,6 +1165,8 @@ fn release_bag_men(
 fn cover_duel_throw(
     play: Res<Play>,
     field: Res<FieldSpec>,
+    bases: Res<rules::Bases>,
+    score: Res<ScoreBoard>,
     ruleset: Res<Ruleset>,
     mut cover: Local<Option<(usize, DuelThrowKind, Entity)>>,
     mut gloved: Local<bool>,
@@ -1155,9 +1187,8 @@ fn cover_duel_throw(
         // The throw is over: send the cover man home.
         if let Some((_, _, entity)) = cover.take()
             && let Ok((_, fielder, _, mut intent, _)) = fielders.get_mut(entity)
-            && let Some(spot) = field.fielder_positions.get(fielder.index)
         {
-            intent.target = Some(*spot);
+            intent.target = Some(rules::set_spot(&field, fielder.index, &bases, score.outs));
             intent.speed = RETURN_SPEED;
         }
         *gloved = false;
@@ -1165,9 +1196,11 @@ fn cover_duel_throw(
     };
     let key = (throw.target, throw.kind);
     if cover.is_none_or(|(t, k, _)| (t, k) != key) {
-        // A fresh throw: the thrower goes into his throw, and the fielder
-        // nearest the bag (the first baseman holding the runner, the middle
-        // infielder covering second) breaks for it.
+        // A fresh throw: the thrower goes into his throw, and the man whose
+        // bag it is breaks for it (the first baseman holding the runner, the
+        // second baseman on a steal of second, the shortstop on a pickoff
+        // there, the third baseman at third) — or, in a park without
+        // positions, the fielder nearest the bag.
         match throw.kind {
             DuelThrowKind::Pickoff => {
                 for pitcher in &pitchers {
@@ -1187,14 +1220,25 @@ fn cover_duel_throw(
             }
         }
         let bag = cover_pos(&field, throw.target);
-        let nearest = fielders
-            .iter()
-            .filter(|(_, _, _, _, catcher)| !catcher)
-            .min_by(|a, b| {
-                horizontal_distance(a.2.translation, bag)
-                    .total_cmp(&horizontal_distance(b.2.translation, bag))
-            })
-            .map(|(entity, ..)| entity);
+        let roles = rules::positions(&field);
+        let duty = rules::duel_cover(throw.target, throw.kind == DuelThrowKind::Steal)
+            .and_then(|pos| rules::fielder_at(roles.as_deref()?, pos));
+        let by_duty = duty.and_then(|index| {
+            fielders
+                .iter()
+                .find(|(_, f, ..)| f.index == index)
+                .map(|(entity, ..)| entity)
+        });
+        let nearest = by_duty.or_else(|| {
+            fielders
+                .iter()
+                .filter(|(_, _, _, _, catcher)| !catcher)
+                .min_by(|a, b| {
+                    horizontal_distance(a.2.translation, bag)
+                        .total_cmp(&horizontal_distance(b.2.translation, bag))
+                })
+                .map(|(entity, ..)| entity)
+        });
         *cover = nearest.map(|entity| (key.0, key.1, entity));
         *gloved = false;
     }
@@ -1212,14 +1256,40 @@ fn cover_duel_throw(
                 .insert(Playing::new(AnimClip::GloveUp));
         }
         // The tag is down — jog back while the call plays out.
-        if let Some(spot) = field.fielder_positions.get(fielder.index) {
-            intent.target = Some(*spot);
-            intent.speed = RETURN_SPEED;
-        }
+        intent.target = Some(rules::set_spot(&field, fielder.index, &bases, score.outs));
+        intent.speed = RETURN_SPEED;
         return;
     }
     intent.target = Some(cover_spot(&field, throw.target));
     intent.speed = ruleset.pace.fielder_speed;
+}
+
+/// Between pitches the defense sets for the situation: when runners move
+/// (a walk, a steal, the half-inning turning over) or the outs change, an
+/// idle fielder jogs to his new set spot — the first baseman to hold the
+/// runner on, the middle infielders in to double-play depth and back
+/// (`rules::set_spot`).
+fn set_for_situation(
+    play: Res<Play>,
+    field: Res<FieldSpec>,
+    bases: Res<rules::Bases>,
+    score: Res<ScoreBoard>,
+    ruleset: Res<Ruleset>,
+    mut fielders: Query<(&Fielder, &Transform, &mut MoveIntent)>,
+) {
+    if !matches!(play.phase, Phase::PrePitch) || play.duel_throw().is_some() {
+        return;
+    }
+    for (fielder, tf, mut intent) in &mut fielders {
+        if intent.target.is_some() {
+            continue;
+        }
+        let spot = rules::set_spot(&field, fielder.index, &bases, score.outs);
+        let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
+        if away > 0.3 {
+            send_to_spot(&mut intent, away, spot, &ruleset);
+        }
+    }
 }
 
 fn reset_active(mut active: ResMut<ActivePlay>) {
@@ -1254,6 +1324,7 @@ impl Plugin for FieldingPlugin {
                     receive_throw,
                     return_to_spots,
                     release_bag_men,
+                    set_for_situation,
                     cover_duel_throw,
                     carry_possessed_ball,
                 )
