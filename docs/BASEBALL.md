@@ -320,9 +320,9 @@ it, it belongs to whoever it rolls to, usually the fielder backing him up.
 The game races every fielder to the ball and hands a fielder who has to go
 back more than 3 m a 0.75 s handicap (`fielding::call_off_penalty`), so a
 middle infielder drifting out no longer takes a liner from the centre
-fielder charging in. Once the ball is rolling, a free fielder who can get
-his glove on it 0.5 s sooner than the chaser takes it over
-(`rules::ground_reach_secs`). When the play is over, the men on the bags
+fielder charging in. Once the ball is rolling, a free fielder it rolls
+to (within 3 m of him) takes it over when he can get his glove on it 0.5 s
+sooner than the chaser (`rules::ground_reach_secs`). When the play is over, the men on the bags
 and the one holding the ball stay put for a second before they jog back.
 
 ## Pitch mix by count (RotoWire usage tables; FanGraphs)

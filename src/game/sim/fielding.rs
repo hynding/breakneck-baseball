@@ -55,15 +55,12 @@ const GOING_BACK_M: f32 = 3.0;
 /// race for the same ball: the man coming in calls him off unless the one
 /// going back would be there this much sooner.
 const CALL_OFF_SECS: f32 = 0.75;
-/// Once the ball is rolling, another free fielder takes it over from the
-/// chaser when he can get his glove on it at least this much sooner — the
-/// ball that gets by the chaser and rolls to the man backing him up is his.
+/// Once the ball is rolling, a free fielder it comes to (within
+/// [`HANDOFF_AT_FEET_M`]) takes it over from the chaser when he can get his
+/// glove on it at least this much sooner — the ball that gets by the chaser
+/// and rolls to the man backing him up is his. Only a ball at his feet:
+/// nobody comes across the field to take a ball off the man playing it.
 const HANDOFF_SECS: f32 = 0.5;
-/// The hand-off waits this long after the first bounce, while the ball's
-/// skips settle into a roll the prediction can read (a fresh bounce sheds
-/// speed much faster than a roll), unless the ball is already at the other
-/// man's feet ([`HANDOFF_AT_FEET_M`]).
-const HANDOFF_SETTLE_SECS: f32 = 0.5;
 const HANDOFF_AT_FEET_M: f32 = 3.0;
 /// How long a fielder on a bag (or with the ball) stays put when the play
 /// is over, before he jogs back to his spot: he does not turn and run the
@@ -674,16 +671,13 @@ fn chase_and_gather(
         rules::ground_reach_secs(from, ball_pos, ball_vel.linvel, &own)
     };
     let chaser_secs = ground_secs(chaser, chaser_pos);
-    let settled = active
-        .landed_at
-        .is_some_and(|at| play.since_contact(time.elapsed_secs()) - at > HANDOFF_SETTLE_SECS);
     let takeover = fielders
         .iter()
         .filter(|(e, tf, _)| {
             *e != chaser
                 && !knocked.contains(*e)
                 && !active.cover.iter().any(|(_, c)| c == e)
-                && (settled || horizontal_distance(tf.translation, ball_pos) < HANDOFF_AT_FEET_M)
+                && horizontal_distance(tf.translation, ball_pos) < HANDOFF_AT_FEET_M
         })
         .map(|(e, tf, _)| (e, ground_secs(e, tf.translation)))
         .filter(|(_, secs)| *secs + HANDOFF_SECS < chaser_secs)
