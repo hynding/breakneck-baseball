@@ -1056,6 +1056,7 @@ fn mitt_spot(catcher: &Transform) -> Vec3 {
 /// gravity alone would pull it out of the glove onto the dirt — which read
 /// as the catcher dropping every pitch (play test 2026-12-19). The PrePitch
 /// reset takes the ball back to the mound.
+#[allow(clippy::type_complexity)]
 pub(super) fn hold_gloved_pitch(
     play: Res<Play>,
     catchers: Query<&Transform, (With<CatcherRole>, Without<Baseball>)>,
