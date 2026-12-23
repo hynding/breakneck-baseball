@@ -135,3 +135,72 @@ fn catcher_recrouches_after_covering_a_play() {
          dropped back into his crouch after the stale RunCycle"
     );
 }
+
+/// Play test 2026-12-19: the catcher squatted facing the backstop, and every
+/// pitch he caught fell out of his mitt onto the dirt. He faces the pitcher
+/// (+Z) when the game starts and again after he has run somewhere and come
+/// back, and a taken pitch stays in his glove through the call.
+#[test]
+fn catcher_faces_the_pitcher_and_keeps_the_pitch_in_his_mitt() {
+    let mut app = headless_app();
+    app.add_systems(DriveGame, drive);
+    start_two_player_game(&mut app);
+    let catcher = catcher_entity(&mut app);
+    let facing = |app: &App| {
+        let tf = app
+            .world()
+            .get::<Transform>(catcher)
+            .expect("catcher transform");
+        tf.rotation * Vec3::Z
+    };
+    assert!(facing(&app).z > 0.95, "catcher faces {:?}", facing(&app));
+
+    // A taken pitch, into the mitt: the call holds the ball there.
+    let gloved = run_until(&mut app, 15_000, |app| {
+        let play = app.world().resource::<Play>();
+        play.phase == Phase::Result && play.pitch_gloved()
+    });
+    assert!(gloved.is_some(), "no pitch reached the mitt");
+    for _ in 0..60 {
+        app.update();
+        if app.world().resource::<Play>().phase != Phase::Result {
+            break;
+        }
+        let world = app.world_mut();
+        let ball = world
+            .query_filtered::<&Transform, With<Baseball>>()
+            .single(world)
+            .expect("one ball")
+            .translation;
+        let mitt = world.get::<Transform>(catcher).unwrap().translation;
+        assert!(
+            ball.y > mitt.y && ball.distance(mitt) < 1.0,
+            "the pitch fell out of the mitt: ball {ball:?}, catcher {mitt:?}"
+        );
+    }
+
+    // Send him off and back: he squares up to the pitcher again on arrival.
+    app.world_mut().resource_mut::<Mode>().0 = 1;
+    let home = app.world().get::<Transform>(catcher).unwrap().translation;
+    app.world_mut()
+        .get_mut::<MoveIntent>(catcher)
+        .unwrap()
+        .target = Some(home + Vec3::NEG_Z * 3.0);
+    app.world_mut()
+        .get_mut::<MoveIntent>(catcher)
+        .unwrap()
+        .speed = 5.0;
+    let arrived = run_until(&mut app, 600, |app| {
+        app.world()
+            .get::<MoveIntent>(catcher)
+            .unwrap()
+            .target
+            .is_none()
+    });
+    assert!(arrived.is_some(), "the catcher never got there");
+    assert!(
+        facing(&app).z > 0.95,
+        "catcher faces {:?} after a run",
+        facing(&app)
+    );
+}

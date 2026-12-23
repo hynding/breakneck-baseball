@@ -192,7 +192,7 @@ pub(super) fn spawn_players(
     commands
         .entity(pitcher)
         .insert(Pitcher)
-        .insert(RestFacing(Quat::from_rotation_y(std::f32::consts::PI)))
+        .insert(RestFacing(rest_facing(-1.0)))
         // Regulation mound per docs/BASEBALL.md: 18 ft across (2.74 m
         // radius); the rig stands 0.25 m above the infield on its top.
         .insert(MoundFooting {
@@ -205,21 +205,25 @@ pub(super) fn spawn_players(
 
     // Fielders at the spec's spots.
     for (index, spot) in field.fielder_positions.iter().enumerate() {
+        // Everyone faces the plate. The catcher sits behind it, so for him
+        // that is out toward the pitcher (+Z), not toward the backstop.
+        let catcher = spot.z < 0.0;
+        let facing = if catcher { 1.0 } else { -1.0 };
         let fielder = spawn_rig(
             &mut commands,
             &rig_model,
             RigUnit::Defense,
             defense,
             *spot + Vec3::Y * 0.6,
-            -1.0,
+            facing,
         );
         commands
             .entity(fielder)
             .insert(Fielder { index })
-            .insert(RestFacing(Quat::from_rotation_y(std::f32::consts::PI)))
+            .insert(RestFacing(rest_facing(facing)))
             .insert(RosterRole::Fielder(index));
         attach_jerseys(&mut commands, fielder, &jersey_assets);
-        if spot.z < 0.0 {
+        if catcher {
             commands.entity(fielder).insert(CatcherRole);
         }
     }
@@ -309,13 +313,7 @@ pub(crate) fn spawn_rig(
             GameplayEntity,
             FacingDirection(Vec3::Z * facing),
             RigUnitTag(unit),
-            Transform::from_translation(position).with_rotation(Quat::from_rotation_y(
-                if facing < 0.0 {
-                    std::f32::consts::PI
-                } else {
-                    0.0
-                },
-            )),
+            Transform::from_translation(position).with_rotation(rest_facing(facing)),
             Visibility::default(),
             RigidBody::KinematicPositionBased,
             Collider::capsule_y(0.6, 0.4),
@@ -400,6 +398,16 @@ pub(crate) fn spawn_rig(
         }
     }
     root
+}
+
+/// The rotation a rig spawned with `facing` (the sign of its +Z look, as
+/// [`spawn_rig`] takes it) settles back to when it has nowhere to go.
+pub(crate) fn rest_facing(facing: f32) -> Quat {
+    if facing < 0.0 {
+        Quat::from_rotation_y(std::f32::consts::PI)
+    } else {
+        Quat::IDENTITY
+    }
 }
 
 // ── Systems ───────────────────────────────────────────────────────────────────

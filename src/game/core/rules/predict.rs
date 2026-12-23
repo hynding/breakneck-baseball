@@ -159,6 +159,30 @@ pub fn ground_intercept_from(
     who.map(|_| spot)
 }
 
+/// How soon a fielder at `fielder` can have his glove on a ball rolling
+/// from `pos` with velocity `vel`: the first moment on its roll path he can
+/// be standing there (by [`catch_time`]), or, when it gets by him for good,
+/// the time to run it down where it stops. What decides who takes a ball
+/// on the ground once it is rolling (`fielding::chase_and_gather`'s
+/// hand-off).
+pub fn ground_reach_secs(fielder: Vec3, pos: Vec3, vel: Vec3, pace: &PaceTuning) -> f32 {
+    let hvel = Vec2::new(vel.x, vel.z);
+    let dir = hvel.normalize_or_zero();
+    let v0 = hvel.length();
+    let point = |t: f32| {
+        let s = v0 * (1.0 - (-GROUND_SPEED_DECAY * t).exp()) / GROUND_SPEED_DECAY;
+        Vec3::new(pos.x + dir.x * s, 0.0, pos.z + dir.y * s)
+    };
+    let mut t = 0.0;
+    while t <= GROUND_HORIZON_SECS {
+        if catch_time(fielder, point(t), pace) <= t {
+            return t;
+        }
+        t += 0.1;
+    }
+    catch_time(fielder, point(GROUND_HORIZON_SECS), pace).max(GROUND_HORIZON_SECS)
+}
+
 fn roll_intercept(
     fielders: &[Vec3],
     start: Vec3,

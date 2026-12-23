@@ -136,6 +136,12 @@ fn extra_base_hits_cut_ball_runner_then_bag() {
         let mut r = app.world_mut().resource_mut::<Ruleset>();
         r.batting.exit_perfect = 1.0;
         r.batting.exit_solid = 1.0;
+        // A step slower in the field, so the gappers get between the
+        // outfielders. At full speed the man backing up the play gloves
+        // nearly every one as it rolls to him (play test 2026-12-19: he
+        // used to let it roll by), and with the batter sent on every hit
+        // the sweep turns up no doubles or triples to film.
+        r.pace.fielder_speed *= 0.8;
     }
 
     let mut seen: Vec<(Option<Outcome>, Vec<Shot>)> = Vec::new();

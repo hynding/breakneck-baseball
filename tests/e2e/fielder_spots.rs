@@ -12,8 +12,9 @@
 //! outstanding fielding order when the play ends.
 //!
 //! This probe runs a whole CPU-vs-CPU game and, at every delivery (the frame
-//! `Phase::WindUp` begins), checks each fielder against his
-//! `FieldSpec::fielder_positions` spot. A fielder counts toward the parked
+//! `Phase::WindUp` begins), checks each fielder against his set spot for
+//! the situation (`rules::set_spot`: his `FieldSpec::fielder_positions`
+//! spot, or holding a runner on / at double-play depth). A fielder counts toward the parked
 //! streak only when he is off his spot **and not ordered back to it** — an
 //! outfielder still jogging home from a deep backup station across a few
 //! quick deliveries is legal baseball (instrumented 2026-08-24: every
@@ -64,7 +65,11 @@ fn fielders_are_set_before_every_delivery() {
         if windup_started {
             deliveries += 1;
             let world = app.world_mut();
-            let spots = world.resource::<FieldSpec>().fielder_positions.clone();
+            let spots = breakneck_baseball::game::rules::set_spots(
+                world.resource::<FieldSpec>(),
+                world.resource::<breakneck_baseball::game::rules::Bases>(),
+                world.resource::<ScoreBoard>().outs,
+            );
             let mut q = world.query::<(
                 &Fielder,
                 &Transform,

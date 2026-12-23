@@ -306,6 +306,63 @@ and is back before the next batter is set. Backups are positioning only so
 far: a throwing error does sail past the bag, but the call is the rules' and
 nobody is yet scripted to run the ball down from the backup spot.
 
+## Infield duties (coaching conventions)
+
+Every bag has its man, by position, not by whoever happens to be nearest:
+
+- **First baseman.** Covers first on every ground ball he doesn't field.
+  With a runner on first and second open he holds the runner, standing on
+  the bag, so he is there for the pickoff. On a ball he fields away from
+  the bag the pitcher covers first, or the second baseman on a ball to his
+  left he can't reach (Wikipedia, *Covering a base*; Mason, *Second base*).
+- **Second base.** Whichever middle infielder doesn't field the ball
+  covers: the second baseman on a grounder to the left side (he doesn't
+  turn his back on the throw), the shortstop on one to the right side.
+  On a steal the second baseman covers against a right-handed hitter and
+  the shortstop against a left-hander ("lefty hitter, shortstop covers,
+  righty hitter, second baseman covers", The Ole Ball Game).
+- **Cutoff man.** On a ball to the outfield the shortstop goes out as the
+  cutoff man on the left side and the second baseman on the right, no
+  deeper than the edge of the grass in right; teams differ on balls to
+  centre (Mason, *Second base*, gives them to the second baseman; the game
+  gives them to the shortstop). The other middle infielder has second.
+- **Third baseman, catcher.** Third and home.
+- **Double-play depth.** With a force at second and fewer than two out, the
+  middle infielders cheat a couple of steps toward the bag and in, so they
+  get there in time to turn two.
+
+What the game does (`rules::positions`, `rules::set_spot`,
+`rules::cover_for`, `rules::cutoff_for`, `rules::duel_cover`): it reads each
+fielder's position off the park's spots, holds the runner on at first,
+sets the middle at double-play depth (3 m toward the bag), sends each bag's
+man to it on a ball in play, sends the cutoff man out on the line to
+second (half way, at most 25 m past the bag), and gives a throw from the
+battery to the man whose bag it is. Every batter hits right-handed, so the
+second baseman takes a steal of second. Two simplifications: when the
+first baseman fields the ball, the second baseman covers first (the
+pitcher breaks toward the bag but doesn't take throws yet), and parks
+whose spots don't read as a nine-man defense (the yard) keep the
+nearest-man rule.
+
+## Who takes the ball (coaching conventions)
+
+Fly-ball priority is taught the same way at every level: the centre fielder
+has priority over everyone, outfielders over infielders, and a fielder
+coming in on a ball over one going back for it ("the player behind has
+priority over the player in front"), because a fly ball is easier to catch
+moving forward than moving back (Mason, *Popups*; Wikipedia, *Center
+fielder*: the centre fielder "has the authority to call off the corner
+fielders"). Once a ball gets by the man playing
+it, it belongs to whoever it rolls to, usually the fielder backing him up.
+
+The game races every fielder to the ball and hands a fielder who has to go
+back more than 3 m a 0.75 s handicap (`fielding::call_off_penalty`), so a
+middle infielder drifting out no longer takes a liner from the centre
+fielder charging in. Once the ball is rolling, a free fielder it rolls
+to (within 3 m of him) takes it over when he can get his glove on it 0.5 s
+sooner than the chaser (`rules::ground_reach_secs`). When the play is over, the men on the bags
+and the one holding the ball stay put for a second before they jog back.
+
 ## Pitch mix by count (RotoWire usage tables; FanGraphs)
 
 | Fact | Real | In the game |
@@ -616,6 +673,11 @@ CLAUDE.md's architecture notes for how each maps.
 
 ## Sources
 
+- [Wikipedia — Center fielder](https://en.wikipedia.org/wiki/Center_fielder) (fly-ball priority)
+- [Wikipedia — Covering a base](https://en.wikipedia.org/wiki/Covering_a_base)
+- [Mason (UNC) — Second base](https://mason.web.unc.edu/2018/10/second-base/) (2B cutoff on balls to right and centre)
+- [The Ole Ball Game — Who covers second base on a steal](https://theoleballgame.com/who-covers-second-base-on-a-steal-from-first.html)
+- [Mason (UNC) — Popups](https://mason.web.unc.edu/2018/10/popups/) (priority order; the player behind has priority)
 - [Wikipedia — Major League Baseball uniforms](https://en.wikipedia.org/wiki/Major_League_Baseball_uniforms)
 - [Baseball-Reference Bullpen — Bat](https://www.baseball-reference.com/bullpen/Bat)
 - [Wikipedia — Hitting mechanics](https://en.wikipedia.org/wiki/Hitting_mechanics)

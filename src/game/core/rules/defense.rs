@@ -1,0 +1,208 @@
+//! Who does what on defense: each fielder's position read off the park's
+//! spots, where he sets up for the situation, and which bag he covers on a
+//! ball in play or a throw from the battery. Per docs/BASEBALL.md,
+//! "Infield duties". Pure and deterministic, like the rest of `rules`.
+
+use bevy::math::{Vec2, Vec3};
+
+use crate::game::variant::FieldSpec;
+
+use super::Bases;
+
+/// A fielder's position. Parks whose spots don't read as a regular
+/// diamond defense (the yard's handful of kids) have none, and their
+/// fielders keep the plain nearest-man rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Position {
+    Catcher,
+    First,
+    Second,
+    Short,
+    Third,
+    Outfield,
+}
+
+/// How far beyond the bag at second a fielder still counts as an
+/// infielder (the middle infielders play ~6 m behind it).
+const INFIELD_REACH_M: f32 = 14.0;
+/// Double-play depth: with a force at second, the middle infielders cheat
+/// this far toward the bag ("two steps over and two steps in").
+const DOUBLE_PLAY_CHEAT_M: f32 = 3.0;
+/// Where the first baseman holds a runner: on the bag, a step toward the
+/// mound off its home-plate side.
+const HOLD_STEP_M: f32 = 0.7;
+
+/// Each fielder's position, by index into `field.fielder_positions`, or
+/// `None` when the spots aren't a regular nine-man defense (three bases, a
+/// catcher, one man nearest each of first and third, two up the middle).
+pub fn positions(field: &FieldSpec) -> Option<Vec<Position>> {
+    if field.base_count() != 3 || !field.zones.is_empty() {
+        return None;
+    }
+    let spots = &field.fielder_positions;
+    let second_depth = flat(field.bag(1)).length();
+    let mut out = vec![Position::Outfield; spots.len()];
+    let mut infield = Vec::new();
+    for (i, spot) in spots.iter().enumerate() {
+        if spot.z < 0.0 {
+            out[i] = Position::Catcher;
+        } else if flat(*spot).length() < second_depth + INFIELD_REACH_M {
+            infield.push(i);
+        }
+    }
+    if infield.len() != 4 || out.iter().filter(|p| **p == Position::Catcher).count() != 1 {
+        return None;
+    }
+    let nearest = |pool: &[usize], to: Vec3| {
+        pool.iter()
+            .copied()
+            .min_by(|&a, &b| {
+                flat(spots[a] - to)
+                    .length()
+                    .total_cmp(&flat(spots[b] - to).length())
+            })
+            .expect("non-empty pool")
+    };
+    let first = nearest(&infield, field.bag(0));
+    infield.retain(|&i| i != first);
+    let third = nearest(&infield, field.bag(2));
+    infield.retain(|&i| i != third);
+    out[first] = Position::First;
+    out[third] = Position::Third;
+    // The two left are the middle: the one on first's side is the second
+    // baseman.
+    let first_side = field.bag(0).x.signum();
+    for i in infield {
+        out[i] = if spots[i].x.signum() == first_side {
+            Position::Second
+        } else {
+            Position::Short
+        };
+    }
+    let count = |p| out.iter().filter(|q| **q == p).count();
+    (count(Position::Second) == 1 && count(Position::Short) == 1).then_some(out)
+}
+
+/// The index of the fielder playing `pos`, if any.
+pub fn fielder_at(roles: &[Position], pos: Position) -> Option<usize> {
+    roles.iter().position(|p| *p == pos)
+}
+
+/// Where fielder `index` sets up before the pitch, for the runners on and
+/// the outs: the first baseman holds a runner on first when second is open;
+/// with a force at second and fewer than two out, the middle infielders
+/// play at double-play depth. Everyone else, and every park without
+/// positions, stands at his spot.
+pub fn set_spot(field: &FieldSpec, index: usize, bases: &Bases, outs: u32) -> Vec3 {
+    let spot = field
+        .fielder_positions
+        .get(index)
+        .copied()
+        .unwrap_or(Vec3::ZERO);
+    let Some(roles) = positions(field) else {
+        return spot;
+    };
+    let on_first = bases.is_occupied(0);
+    match roles.get(index) {
+        Some(Position::First) if on_first && !bases.is_occupied(1) => {
+            let bag = field.bag(0);
+            let mound = Vec3::new(0.0, 0.0, field.pitch_distance);
+            bag + flat(mound - bag).normalize_or_zero() * HOLD_STEP_M
+        }
+        Some(Position::Second | Position::Short) if on_first && outs < 2 => {
+            let to_bag = flat(field.bag(1) - spot);
+            spot + to_bag.normalize_or_zero() * DOUBLE_PLAY_CHEAT_M.min(to_bag.length())
+        }
+        _ => spot,
+    }
+}
+
+/// Every fielder's [`set_spot`], in index order.
+pub fn set_spots(field: &FieldSpec, bases: &Bases, outs: u32) -> Vec<Vec3> {
+    (0..field.fielder_positions.len())
+        .map(|i| set_spot(field, i, bases, outs))
+        .collect()
+}
+
+/// Who covers `base` (0 first, 1 second, 2 third, 3 home) on a ball in play
+/// toward `ball` (where it lands or is cut off), when `busy` is the
+/// position playing it: the first baseman has first, the third baseman
+/// third, the catcher home. Second goes to the middle infielder away from
+/// the ball (the second baseman on a ball to the left side, the shortstop
+/// on one to the right), since the other one fields it or goes out as the
+/// cutoff man. When the man whose bag it is plays the ball, the second
+/// baseman takes first and the shortstop third. `None` leaves the bag to
+/// the nearest free man.
+pub fn cover_for(
+    field: &FieldSpec,
+    base: usize,
+    ball: Vec3,
+    busy: Option<Position>,
+) -> Option<Position> {
+    let left_side = ball.x * field.bag(2).x > 0.0;
+    let duty = match base {
+        0 => Position::First,
+        1 if left_side => Position::Second,
+        1 => Position::Short,
+        2 => Position::Third,
+        3 => Position::Catcher,
+        _ => return None,
+    };
+    if Some(duty) != busy {
+        return Some(duty);
+    }
+    match duty {
+        Position::First => Some(Position::Second),
+        Position::Third => Some(Position::Short),
+        Position::Second => Some(Position::Short),
+        Position::Short => Some(Position::Second),
+        _ => None,
+    }
+}
+
+/// The middle infielder who goes out as the cutoff man on a ball to the
+/// outfield: the shortstop on the left side and up the middle, the second
+/// baseman on the right side.
+pub fn cutoff_for(field: &FieldSpec, ball: Vec3) -> Position {
+    if ball.x * field.bag(0).x > 0.0 {
+        Position::Second
+    } else {
+        Position::Short
+    }
+}
+
+/// Where the cutoff man lines up for a ball out at `ball`: on the line from
+/// it back to the bag at second, far enough out to shorten the
+/// outfielder's throw but never past the ball.
+pub fn cutoff_spot(field: &FieldSpec, ball: Vec3) -> Vec3 {
+    let bag = field.bag(1);
+    let out = flat(ball - bag);
+    bag + out.normalize_or_zero() * (out.length() * 0.5).min(CUTOFF_OUT_M)
+}
+
+/// How far out past second the cutoff man goes, at most.
+const CUTOFF_OUT_M: f32 = 25.0;
+
+/// Who takes a throw from the battery to `base`: the first baseman on a
+/// pickoff at first, the shortstop on a pickoff at second, the second
+/// baseman on a steal of second (the shortstop holds his ground against a
+/// right-handed pull hitter, and every batter here hits right-handed), the
+/// third baseman at third.
+pub fn duel_cover(base: usize, steal: bool) -> Option<Position> {
+    match base {
+        0 => Some(Position::First),
+        1 if steal => Some(Position::Second),
+        1 => Some(Position::Short),
+        2 => Some(Position::Third),
+        _ => None,
+    }
+}
+
+fn flat(v: Vec3) -> Vec3 {
+    let f = Vec2::new(v.x, v.z);
+    Vec3::new(f.x, 0.0, f.y)
+}
+
+#[cfg(test)]
+#[path = "defense.test.rs"]
+mod tests;

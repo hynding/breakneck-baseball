@@ -267,20 +267,16 @@ fn bat_shows_only_on_the_batter() {
     }
 }
 
-/// Regression for the mirrored-lettering bug: `UpperArm.L` and `UpperArm.R`
-/// share the *same* rest rotation in the model contract (only their
-/// translation's X sign differs — confirmed against the exported glTF's
-/// node rotations), so `mount_jerseys_on_bones` must give both shoulder
-/// quads the *same* yaw. Mirroring the sign (as a naive left/right symmetry
-/// assumption did) turned `ShoulderR`'s face 180° from where it belonged;
-/// back-face culling then showed its reverse (mirrored) side to the close
-/// duel camera instead of honestly hiding it — confirmed visually on both
-/// wgpu/Metal and wasm/WebGL2 by isolating each mounted quad in turn. This
-/// test can't render, so it encodes the fix at the level that matters: every
-/// quad mounted on an `UpperArm.L` bone and every quad mounted on an
-/// `UpperArm.R` bone must carry an identical local rotation.
+/// The shoulder numbers lie flat on the outside of each sleeve, facing
+/// away from the body. They used to hang on the arm bone's centre line,
+/// edge-on and 9 cm behind it, so on the rebuilt model each one stuck out
+/// of the back of the sleeve like a number coming unstitched (play test
+/// 2026-12-19). Checked in the posed world, against each quad's own arm
+/// bone, so it holds whatever the arm is doing: the patch sits about one
+/// sleeve radius off the bone's axis, its face points straight out from
+/// that axis, and it faces away from the player's body.
 #[test]
-fn shoulder_jersey_quads_share_the_same_mount_yaw() {
+fn shoulder_numbers_lie_on_the_outside_of_the_sleeves() {
     let mut app = common::headless_app();
     common::start_game(&mut app, KeyCode::Digit2);
     common::run_until(&mut app, 4_000, |app| {
@@ -296,44 +292,55 @@ fn shoulder_jersey_quads_share_the_same_mount_yaw() {
         total > 0 && done == total
     })
     .expect("rigs wired");
+    // Let the re-parent land and transforms propagate.
+    for _ in 0..5 {
+        app.update();
+    }
 
     let world = app.world_mut();
-    let mut quads = world.query::<(&JerseyQuad, &Transform, &ChildOf)>();
-    let mut names = world.query::<&Name>();
-    let entries: Vec<(Transform, Entity)> = quads
+    let mut quads = world.query::<(&JerseyQuad, &GlobalTransform, &ChildOf)>();
+    let entries: Vec<(Entity, GlobalTransform, Entity)> = quads
         .iter(world)
-        .map(|(_, transform, parent)| (*transform, parent.parent()))
+        .map(|(quad, gt, parent)| (quad.rig(), *gt, parent.parent()))
         .collect();
-
-    let mut left_rotations = Vec::new();
-    let mut right_rotations = Vec::new();
-    for (transform, parent) in entries {
-        let Ok(name) = names.get(world, parent) else {
+    let mut names = world.query::<(&Name, &GlobalTransform)>();
+    let mut roots = world.query::<&GlobalTransform>();
+    let mut checked = 0;
+    for (rig, quad, parent) in entries {
+        let Ok((name, bone)) = names.get(world, parent) else {
             continue;
         };
-        match name.as_str() {
-            "UpperArm.L" => left_rotations.push(transform.rotation),
-            "UpperArm.R" => right_rotations.push(transform.rotation),
-            _ => {}
+        if !matches!(name.as_str(), "UpperArm.L" | "UpperArm.R") {
+            continue;
         }
+        let name = name.as_str().to_owned();
+        let bone = *bone;
+        let root = roots.get(world, rig).expect("rig root").translation();
+        let axis = bone.rotation() * Vec3::Y;
+        let v = quad.translation() - bone.translation();
+        let radial = v - axis * v.dot(axis);
+        let normal = quad.rotation() * Vec3::Z;
+        assert!(
+            (0.06..0.085).contains(&radial.length()),
+            "{name} number sits {:.3} m off the arm's axis, not on the sleeve",
+            radial.length()
+        );
+        assert!(
+            normal.dot(radial.normalize()) > 0.95,
+            "{name} number does not face out of the sleeve (normal {normal:?}, out {radial:?})"
+        );
+        let away = Vec3::new(
+            quad.translation().x - root.x,
+            0.0,
+            quad.translation().z - root.z,
+        );
+        assert!(normal.dot(away) > 0.0, "{name} number faces into the body");
+        checked += 1;
     }
-
     assert!(
-        !left_rotations.is_empty() && !right_rotations.is_empty(),
-        "expected shoulder quads mounted on both arms, got {} left, {} right",
-        left_rotations.len(),
-        right_rotations.len()
+        checked >= 2,
+        "expected shoulder quads on the arms, checked {checked}"
     );
-    for &l in &left_rotations {
-        for &r in &right_rotations {
-            assert!(
-                l.abs_diff_eq(r, 1e-5),
-                "ShoulderL yaw {l:?} != ShoulderR yaw {r:?} — UpperArm.L/.R share a rest \
-                 rotation, so mirroring the mount yaw turns one shoulder's face 180° from \
-                 where it belongs"
-            );
-        }
-    }
 }
 
 use breakneck_baseball::game::ScoreBoard;

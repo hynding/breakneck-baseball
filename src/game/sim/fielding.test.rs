@@ -33,3 +33,29 @@ fn the_pitcher_breaks_toward_first_on_a_grounder_to_the_right_side() {
     let to = pitcher_break(&field, rubber, deep, false);
     assert!(to.x * first.x < 0.0 && to.z < rubber.z, "{to:?}");
 }
+
+#[test]
+fn the_man_coming_in_has_priority_over_the_man_going_back() {
+    // Play test 2026-12-19: a liner up the middle landing ~70 m out. The
+    // second baseman (44 m deep) and the centre fielder (97 m) were a dead
+    // heat to it, the second baseman won on his grades, ran out, and the
+    // centre fielder backed him up as the ball rolled right past him.
+    let pace = PaceTuning::default();
+    let landing = Vec3::new(-3.0, 0.0, 70.0);
+    let second = Vec3::new(-7.0, 0.0, 44.0);
+    let centre = Vec3::new(0.0, 0.0, 97.0);
+    assert!(
+        call_off_penalty(second, landing) > 0.0,
+        "the 2B is going back"
+    );
+    assert_eq!(
+        call_off_penalty(centre, landing),
+        0.0,
+        "the CF is coming in"
+    );
+    let race =
+        |from: Vec3| rules::catch_time(from, landing, &pace) + call_off_penalty(from, landing);
+    assert!(race(centre) < race(second));
+    // A ball right at an infielder stays his: no handicap for a step back.
+    assert_eq!(call_off_penalty(second, second + Vec3::Z * 2.0), 0.0);
+}
