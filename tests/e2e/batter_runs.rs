@@ -55,8 +55,13 @@ fn pulled_liner_predicts_foul_forward() {
     let aim = Vec2::new(1.0, 0.0);
     let dt_ms = -ruleset.batting.solid_ms;
     let base = rules::hit_velocity(dt_ms, aim, &ruleset.batting);
-    let velocity =
-        rules::apply_contact_quality(base, rules::ContactQuality::Solid, dt_ms, &ruleset);
+    let velocity = rules::apply_contact_quality(
+        base,
+        rules::ContactQuality::Solid,
+        dt_ms,
+        breakneck_baseball::game::roster::Bats::Right,
+        &ruleset,
+    );
     let (landing, _hang) = rules::predict_landing(
         velocity,
         rules::hit_spin(velocity),

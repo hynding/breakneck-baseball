@@ -1,6 +1,7 @@
 //! Unit tests for [`super`] — the ai module.
 
 use super::*;
+use crate::game::roster::{Bats, Throws};
 
 #[test]
 fn draw_target_dt_is_deterministic_and_bounded() {
@@ -210,13 +211,23 @@ fn the_pitch_called_is_the_pitch_thrown() {
                 let scatter = Vec2::new(ix as f32, iy as f32 * 0.5) * (0.9 / steps as f32);
                 for balls in 0..=3 {
                     for chase in [false, true] {
-                        let aim = pitch_aim(kind, scatter, balls, chase);
-                        assert_eq!(
-                            PitchKind::from_aim(aim),
-                            kind,
-                            "{scatter} b={balls} {chase}"
-                        );
-                        assert!(aim.x >= -0.45, "never aimed at the batter: {aim}");
+                        for (bats, throws) in [
+                            (Bats::Right, Throws::Right),
+                            (Bats::Left, Throws::Right),
+                            (Bats::Right, Throws::Left),
+                            (Bats::Left, Throws::Left),
+                        ] {
+                            let aim = pitch_aim(kind, scatter, balls, chase, bats, throws);
+                            assert_eq!(
+                                PitchKind::called(aim, throws),
+                                kind,
+                                "{scatter} b={balls} {chase} {bats:?} {throws:?}"
+                            );
+                            assert!(
+                                aim.x * bats.mirror() >= -0.45,
+                                "never aimed at the batter: {aim} {bats:?} {throws:?}"
+                            );
+                        }
                     }
                 }
             }
@@ -235,8 +246,22 @@ fn chase_pitches_only_with_the_hitter_in_a_hole() {
         assert_eq!(chase_rate(b, s), 0.0, "{b}-{s}");
     }
     // The chase heater sits above where the regular one does.
-    let fb = pitch_aim(PitchKind::Fastball, Vec2::ZERO, 0, false);
-    let up = pitch_aim(PitchKind::Fastball, Vec2::ZERO, 0, true);
+    let fb = pitch_aim(
+        PitchKind::Fastball,
+        Vec2::ZERO,
+        0,
+        false,
+        Bats::Right,
+        Throws::Right,
+    );
+    let up = pitch_aim(
+        PitchKind::Fastball,
+        Vec2::ZERO,
+        0,
+        true,
+        Bats::Right,
+        Throws::Right,
+    );
     assert!(up.y > fb.y);
 }
 
@@ -377,4 +402,34 @@ fn the_cpu_walks_a_batter_only_with_first_open_and_a_runner_in_scoring_position(
     assert!(!intentional_walk_spot(&ahead_in_count, &on(&[1]), 9));
     let blowout = tweak(late(9, false, 2, 4), |s| s.outs = 1);
     assert!(!intentional_walk_spot(&blowout, &on(&[1]), 9), "a blowout");
+}
+
+#[test]
+fn the_other_arm_pitches_the_mirror_image() {
+    // A pitcher of the other arm against the mirrored batter throws the
+    // authored pitcher's exact mirror image: same economy, other side.
+    let other = match rules::AUTHORED_ARM {
+        Throws::Left => Throws::Right,
+        Throws::Right => Throws::Left,
+    };
+    for kind in ARSENAL {
+        for balls in 0..=3 {
+            for chase in [false, true] {
+                let scatter = Vec2::new(0.3, -0.2);
+                let a = pitch_aim(
+                    kind,
+                    scatter,
+                    balls,
+                    chase,
+                    Bats::Right,
+                    rules::AUTHORED_ARM,
+                );
+                let b = pitch_aim(kind, Vec2::new(-0.3, -0.2), balls, chase, Bats::Left, other);
+                assert!(
+                    (a.x + b.x).abs() < 1e-5 && (a.y - b.y).abs() < 1e-5,
+                    "{kind:?}: {a} vs {b}"
+                );
+            }
+        }
+    }
 }

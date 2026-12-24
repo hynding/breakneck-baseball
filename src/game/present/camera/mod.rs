@@ -112,20 +112,35 @@ impl DuelView {
 
     /// This view's eye, look-at target, and vertical FOV for the given park
     /// and camera `aspect` ratio (width / height).
+    /// Right-handed; the live camera passes the batter's side to
+    /// [`Self::nudged_framing`].
+    #[cfg(test)]
     fn framing(self, field: &FieldSpec, aspect: f32) -> (Vec3, Vec3, f32) {
-        self.nudged_framing(field, aspect, 0.0)
+        self.nudged_framing(field, aspect, 0.0, 1.0)
     }
 
     /// [`Self::framing`] with the DUEL VIEW FOV setting's `nudge` (radians)
     /// added to the authored lens *before* the narrow-aspect correction, so
     /// a nudge on a portrait phone widens or tightens the corrected shot
     /// rather than clamping it back below what the aspect needs.
-    fn nudged_framing(self, field: &FieldSpec, aspect: f32, nudge: f32) -> (Vec3, Vec3, f32) {
+    ///
+    /// `side` is the batter's (`Bats::mirror`: 1 right-handed, −1 left): the
+    /// two plate views are authored around the right-hander's box, so a
+    /// lefty gets them mirrored across the plate. The pitcher cam and the
+    /// broadcast view belong to the pitcher and the park, not the batter.
+    fn nudged_framing(
+        self,
+        field: &FieldSpec,
+        aspect: f32,
+        nudge: f32,
+        side: f32,
+    ) -> (Vec3, Vec3, f32) {
         let n = |fov| shots::nudged_fov(fov, nudge);
+        let m = |v: Vec3| shots::batter_side(v, side);
         match self {
             DuelView::CatcherPov => (
-                field.duel_eye,
-                field.duel_target,
+                m(field.duel_eye),
+                m(field.duel_target),
                 aspect_safe_duel_vfov(n(DUEL_FOV), aspect),
             ),
             // Aspect-corrected like the batting view: on a narrow screen
@@ -139,8 +154,8 @@ impl DuelView {
             // tight default shot now, and a narrow viewport must widen
             // rather than crop the batter off the left edge.
             DuelView::BattingZoom => (
-                field.batting_zoom_eye,
-                field.batting_zoom_target,
+                m(field.batting_zoom_eye),
+                m(field.batting_zoom_target),
                 aspect_safe_duel_vfov(n(BATTING_ZOOM_FOV), aspect),
             ),
             DuelView::BroadcastPlate => (

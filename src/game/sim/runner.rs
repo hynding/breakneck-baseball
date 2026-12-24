@@ -1019,8 +1019,9 @@ fn clear_breaks(
 const WALK_OFF_DELAY: f32 = 0.7;
 /// A walk, not a run (m/s).
 const WALK_OFF_SPEED: f32 = 1.6;
-/// Where the struck-out batter heads: off the third-base side of the plate,
-/// away from the reaction cam on the first-base side.
+/// Where the struck-out right-handed batter heads: off the third-base side
+/// of the plate, away from the reaction cam on the first-base side. A lefty
+/// (and his mirrored reaction cam) take the other side.
 const WALK_OFF_SPOT: Vec3 = Vec3::new(3.5, 0.6, -3.5);
 
 /// Strike three: a beat after the call the batter turns and walks off
@@ -1029,8 +1030,10 @@ const WALK_OFF_SPOT: Vec3 = Vec3::new(3.5, 0.6, -3.5);
 /// appearance is already over.
 fn batter_walks_off(
     play: Res<Play>,
+    at_bat: Option<Res<crate::game::roster::AtBat>>,
     mut batter_q: Query<(&Transform, &mut MoveIntent), With<Batter>>,
 ) {
+    let side = at_bat.map_or(1.0, |a| a.0.mirror());
     let strikeout = play.phase == Phase::Result
         && play.result_beat() == Some(ResultBeat::Strikeout)
         && play.result_elapsed_secs() >= WALK_OFF_DELAY;
@@ -1038,23 +1041,29 @@ fn batter_walks_off(
         return;
     }
     for (transform, mut intent) in &mut batter_q {
-        let still_in_the_box = (transform.translation.x - BATTER_STAND_X).abs() < 0.05;
+        let still_in_the_box = (transform.translation.x.abs() - BATTER_STAND_X).abs() < 0.05;
         if intent.target.is_none() && still_in_the_box {
-            intent.target = Some(WALK_OFF_SPOT);
+            intent.target = Some(WALK_OFF_SPOT * Vec3::new(side, 1.0, 1.0));
             intent.speed = WALK_OFF_SPEED;
         }
     }
 }
 
 /// The next at-bat begins: the batter steps back into the box — visible,
-/// standing in his spot facing the plate, any walk-off cut short.
+/// standing in his spot facing the plate, any walk-off cut short. A
+/// left-handed batter stands in the other box: the whole rig is mirrored
+/// across the plate (x scale −1, yaw negated), so his stance, swing and bat
+/// are the exact mirror of the right-hander's authored clips
+/// (`player::mirror_batter` keeps his materials and lettering right).
 fn batter_returns(
     play: Res<Play>,
+    at_bat: Option<Res<crate::game::roster::AtBat>>,
     mut batter_q: Query<(&mut Transform, &mut Visibility, &mut MoveIntent), With<Batter>>,
 ) {
     if play.phase != Phase::PrePitch {
         return;
     }
+    let side = at_bat.map_or(1.0, |a| a.0.mirror());
     for (mut transform, mut visibility, mut intent) in &mut batter_q {
         if *visibility != Visibility::Inherited {
             *visibility = Visibility::Inherited;
@@ -1062,10 +1071,11 @@ fn batter_returns(
         if intent.target.is_some() {
             intent.target = None;
         }
-        let spot = Vec3::new(BATTER_STAND_X, transform.translation.y, 0.0);
-        if transform.translation.distance(spot) > 0.01 {
+        let spot = Vec3::new(BATTER_STAND_X * side, transform.translation.y, 0.0);
+        if transform.translation.distance(spot) > 0.01 || transform.scale.x != side {
             transform.translation = spot;
-            transform.rotation = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+            transform.rotation = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * side);
+            transform.scale.x = side;
         }
     }
 }

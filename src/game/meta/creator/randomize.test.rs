@@ -8,6 +8,8 @@ fn blank_def() -> PlayerDef {
         number: 0,
         appearance: PlayerAppearance::default(),
         ratings: Default::default(),
+        bats: Default::default(),
+        throws: Default::default(),
     }
 }
 

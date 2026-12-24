@@ -311,3 +311,27 @@ fn lens_brush_hides_only_a_body_at_the_eye() {
         LENS_BRUSH_RADIUS
     ));
 }
+
+/// A left-handed batter stands in the other box, and the two plate views
+/// mirror with him: he fills the catcher POV the same way, and sits on the
+/// other third of the batting view.
+#[test]
+fn the_plate_views_mirror_for_a_left_handed_batter() {
+    use crate::game::player::{BATTER_STAND_X, RIG_HEIGHT_M};
+    let f = VariantId::Standard.field();
+    let feet = Vec3::new(-BATTER_STAND_X, 0.0, 0.0);
+    let head = feet + Vec3::Y * RIG_HEIGHT_M;
+    let (eye, target, vfov) =
+        DuelView::CatcherPov.nudged_framing(&f, DUEL_REFERENCE_ASPECT, 0.0, -1.0);
+    let frac = framed_height_fraction(eye, target, vfov, feet, head);
+    assert!((0.80..=0.90).contains(&frac), "lefty fills {frac:.3}");
+    let (r_eye, r_target, r_vfov) = DuelView::BattingZoom.framing(&f, DUEL_REFERENCE_ASPECT);
+    let (l_eye, l_target, l_vfov) =
+        DuelView::BattingZoom.nudged_framing(&f, DUEL_REFERENCE_ASPECT, 0.0, -1.0);
+    let righty = framed_ndc_x(r_eye, r_target, r_vfov, DUEL_REFERENCE_ASPECT, -feet);
+    let lefty = framed_ndc_x(l_eye, l_target, l_vfov, DUEL_REFERENCE_ASPECT, feet);
+    assert!(
+        (righty + lefty).abs() < 1e-4,
+        "mirrored: {righty} vs {lefty}"
+    );
+}

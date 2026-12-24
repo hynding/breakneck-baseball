@@ -119,8 +119,9 @@ pub struct CoachTolerances {
     pub runner_break_secs: f32,
     /// A breaking runner still within this of his bag counts as "never left".
     pub break_stall_dist_m: f32,
-    /// A tag-up runner farther than this off his bag while the fly is still
-    /// airborne has left early (extended leads reach ~4.5 m).
+    /// A tag-up runner farther than this beyond the widest lead he could
+    /// show at his bag (`rules::shown_lead_m` with a maxed duel lead and the
+    /// secondary) while the fly is still airborne has left early.
     pub tagup_leave_dist_m: f32,
     /// A live ball must have an assigned chaser this soon after contact.
     pub chaser_assign_secs: f32,
@@ -162,7 +163,7 @@ impl Default for CoachTolerances {
         Self {
             runner_break_secs: 0.4,
             break_stall_dist_m: 5.0,
-            tagup_leave_dist_m: 6.0,
+            tagup_leave_dist_m: 1.5,
             chaser_assign_secs: 0.3,
             intercept_slack_m: 3.0,
             intercept_grace_secs: 0.4,

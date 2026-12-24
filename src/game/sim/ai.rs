@@ -15,7 +15,7 @@ use crate::game::flow::{
     LeadState, Phase, Play, bat_arrival_z, late_swing_z, swing_dt_at_contact_ms,
 };
 use crate::game::input::{Controllers, InputSource, Intents};
-use crate::game::rules::{Bases, GRAVITY, PitchKind, steal_candidate};
+use crate::game::rules::{self, Bases, GRAVITY, PitchKind, steal_candidate};
 use crate::game::scenario::PitchOverride;
 use crate::game::variant::Ruleset;
 
@@ -391,7 +391,35 @@ pub(crate) fn chase_rate(balls: u32, strikes: u32) -> f32 {
 /// location bias plus the skill `scatter`, then fitted into the kind's
 /// [`PitchKind::from_aim`] region so the pitch called is the pitch thrown —
 /// scatter used to turn wide heaters and short sliders into changeups.
-pub(crate) fn pitch_aim(kind: PitchKind, scatter: Vec2, balls: u32, chase: bool) -> Vec2 {
+/// `bats` is the hitter's side: the inside edge it must not cross is his.
+/// `throws` is the pitcher's arm: every location below is authored for
+/// [`rules::AUTHORED_ARM`], and the other arm throws its mirror image (to
+/// the mirrored batter), so a right-hander against a righty pitches exactly
+/// as the authored lefty does against a lefty.
+pub(crate) fn pitch_aim(
+    kind: PitchKind,
+    scatter: Vec2,
+    balls: u32,
+    chase: bool,
+    bats: crate::game::roster::Bats,
+    throws: crate::game::roster::Throws,
+) -> Vec2 {
+    if rules::arm_mirror(throws) < 0.0 {
+        let mirrored = Vec2::new(-scatter.x, scatter.y);
+        let a = authored_pitch_aim(kind, mirrored, balls, chase, bats.flipped());
+        return Vec2::new(-a.x, a.y);
+    }
+    authored_pitch_aim(kind, scatter, balls, chase, bats)
+}
+
+/// [`pitch_aim`] for the [`rules::AUTHORED_ARM`].
+fn authored_pitch_aim(
+    kind: PitchKind,
+    scatter: Vec2,
+    balls: u32,
+    chase: bool,
+    bats: crate::game::roster::Bats,
+) -> Vec2 {
     let mut aim = scatter;
     match kind {
         PitchKind::Fastball => {
@@ -423,7 +451,12 @@ pub(crate) fn pitch_aim(kind: PitchKind, scatter: Vec2, balls: u32, chase: bool)
     // (`rules::hits_batter`), so the inside edge is the limit. A sweeping
     // slider can still ride in from there — the honest plunking stays, the
     // deliberate one goes.
-    let aim = aim.clamp(Vec2::new(-0.45, -1.0), Vec2::splat(1.0));
+    // Against a lefty (standing at −X, aim +x) the edge is mirrored.
+    let aim = if bats.is_left() {
+        aim.clamp(Vec2::splat(-1.0), Vec2::new(0.45, 1.0))
+    } else {
+        aim.clamp(Vec2::new(-0.45, -1.0), Vec2::splat(1.0))
+    };
     fit_aim_to_kind(aim, kind)
 }
 
@@ -522,6 +555,8 @@ pub fn cpu_defense(
     mut cpu: ResMut<CpuState>,
     mut intents: ResMut<Intents>,
     mut pitch_override: ResMut<PitchOverride>,
+    at_bat: Res<crate::game::roster::AtBat>,
+    on_mound: Res<crate::game::roster::OnMound>,
 ) {
     let team = score.fielding_team();
     if controllers.source(team) != InputSource::Cpu {
@@ -594,7 +629,7 @@ pub fn cpu_defense(
         // kind (see `PitchKind::from_aim`), so shifting the aim is how the
         // CPU "calls" its pitch — heaters up, benders down, sweepers wide.
         let aim = if let Some(kind) = pitch_override.0.take() {
-            kind.canonical_aim()
+            kind.canonical_aim_for(on_mound.0)
         } else {
             // Behind in the count the scatter pulls in and the call comes
             // from the count (`pitch_mix`; the TODO 10 package's batter
@@ -620,7 +655,7 @@ pub fn cpu_defense(
                 call_pitch(cpu.roll(4.3), score.balls, score.strikes)
             };
             let chase = !challenge && cpu.roll(4.9) < chase_rate(score.balls, score.strikes);
-            pitch_aim(kind, scatter, score.balls, chase)
+            pitch_aim(kind, scatter, score.balls, chase, at_bat.0, on_mound.0)
         };
 
         let intent = intents.get_mut(team);

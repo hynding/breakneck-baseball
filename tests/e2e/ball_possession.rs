@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use breakneck_baseball::game::ball::Baseball;
 use breakneck_baseball::game::flow::{LiveBallEvent, Phase, Play};
 use breakneck_baseball::game::input::{Controllers, InputSource};
-use breakneck_baseball::game::player::Fielder;
+use breakneck_baseball::game::player::{Fielder, Pitcher};
 use breakneck_baseball::game::{GameState, ScoreBoard};
 
 use common::{deterministic_headless_app, run_until, start_game};
@@ -77,7 +77,10 @@ fn caught_ball_stays_with_the_fielder() {
                 .map(|(tf, _)| tf.translation);
             if let Some(ball) = ball {
                 held_frames += 1;
-                let mut fielders = world.query_filtered::<&Transform, With<Fielder>>();
+                // The pitcher counts: he covers first when the first
+                // baseman fields the ball, and takes the throw there.
+                let mut fielders =
+                    world.query_filtered::<&Transform, Or<(With<Fielder>, With<Pitcher>)>>();
                 let nearest = fielders
                     .iter(world)
                     .map(|tf| tf.translation.distance(ball))

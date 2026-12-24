@@ -17,6 +17,7 @@ use bevy_rapier3d::prelude::Velocity;
 use breakneck_baseball::game::ball::Baseball;
 use breakneck_baseball::game::flow::{Phase, Play, bat_arrival_z};
 use breakneck_baseball::game::input::Intents;
+use breakneck_baseball::game::roster::{AtBat, Bats};
 use breakneck_baseball::game::rules::Bases;
 use breakneck_baseball::game::runner::Runner;
 use breakneck_baseball::game::variant::FieldSpec;
@@ -68,12 +69,19 @@ fn runner_off_bag(app: &mut App, base: usize) -> f32 {
         .fold(0.0_f32, f32::max)
 }
 
-/// Plunk the batter (full-inside changeup, no swing) — a dead-ball walk to
-/// first that leaves the outs untouched.
-fn plunk(intents: &mut Intents, play: &Play, fielding: breakneck_baseball::game::Team) {
+/// Plunk the batter (a full-deflection pitch that starts on his side of the
+/// plate and breaks into him, no swing) — a dead-ball walk to first that
+/// leaves the outs untouched. Stick left breaks into a right-handed batter
+/// from either arm; a left-handed batter takes the mirror image.
+fn plunk(
+    intents: &mut Intents,
+    play: &Play,
+    fielding: breakneck_baseball::game::Team,
+    at_bat: Bats,
+) {
     if play.phase == Phase::PrePitch {
         let intent = intents.get_mut(fielding);
-        intent.aim = Vec2::new(-1.0, 0.0);
+        intent.aim = Vec2::new(-at_bat.mirror(), 0.0);
         intent.action = true;
     }
 }
@@ -133,6 +141,7 @@ fn drive_forced(
     state: Res<State<GameState>>,
     play: Option<Res<Play>>,
     score: Option<Res<ScoreBoard>>,
+    at_bat: Res<AtBat>,
     mut intents: ResMut<Intents>,
     ball: Query<(&Transform, &Velocity), With<Baseball>>,
 ) {
@@ -147,7 +156,7 @@ fn drive_forced(
     let fielding = score.fielding_team();
     let batting = score.batting_team();
     match stage.0 {
-        0 => plunk(&mut intents, &play, fielding),
+        0 => plunk(&mut intents, &play, fielding, at_bat.0),
         _ => top_a_grounder(&mut intents, &play, &ball, fielding, batting),
     }
 }
@@ -186,6 +195,7 @@ fn drive_two_out(
     state: Res<State<GameState>>,
     play: Option<Res<Play>>,
     score: Option<Res<ScoreBoard>>,
+    at_bat: Res<AtBat>,
     mut intents: ResMut<Intents>,
     ball: Query<(&Transform, &Velocity), With<Baseball>>,
 ) {
@@ -201,7 +211,7 @@ fn drive_two_out(
     let batting = score.batting_team();
     match stage.0 {
         0 | 1 => take_strikes(&mut intents, &play, fielding),
-        2 | 3 => plunk(&mut intents, &play, fielding),
+        2 | 3 => plunk(&mut intents, &play, fielding, at_bat.0),
         _ => top_a_grounder(&mut intents, &play, &ball, fielding, batting),
     }
 }

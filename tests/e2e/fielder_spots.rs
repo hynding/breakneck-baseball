@@ -74,6 +74,11 @@ fn fielders_are_set_before_every_delivery() {
                         .resource::<breakneck_baseball::game::variant::Ruleset>()
                         .counts
                         .innings,
+                )
+                .facing(
+                    world
+                        .resource::<breakneck_baseball::game::roster::AtBat>()
+                        .0,
                 ),
             );
             let mut q = world.query::<(

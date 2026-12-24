@@ -137,7 +137,7 @@ fn full_inside_fastball_plunks_the_batter() {
     // screen-left side) crosses inside the batter's body window.
     let cross = simulate_pitch(PitchKind::Fastball, Vec2::new(-1.0, 0.0));
     assert!(
-        hits_batter(cross),
+        hits_batter(cross, Bats::Right),
         "crossing ({:.2}, {:.2}) should hit the batter",
         cross.x,
         cross.y
@@ -147,10 +147,13 @@ fn full_inside_fastball_plunks_the_batter() {
 
 #[test]
 fn batter_window_boundaries() {
-    assert!(hits_batter(Vec2::new(0.6, 1.0)));
-    assert!(!hits_batter(Vec2::new(0.4, 1.0))); // inside pitch, no contact
-    assert!(!hits_batter(Vec2::new(-0.6, 1.0))); // away side — no batter there
-    assert!(!hits_batter(Vec2::new(0.6, 2.2))); // sails over his head
+    assert!(hits_batter(Vec2::new(0.6, 1.0), Bats::Right));
+    assert!(!hits_batter(Vec2::new(0.4, 1.0), Bats::Right)); // inside pitch, no contact
+    assert!(!hits_batter(Vec2::new(-0.6, 1.0), Bats::Right)); // away side — no batter there
+    assert!(!hits_batter(Vec2::new(0.6, 2.2), Bats::Right)); // sails over his head
+    // A lefty stands on the other side of the plate.
+    assert!(hits_batter(Vec2::new(-0.6, 1.0), Bats::Left));
+    assert!(!hits_batter(Vec2::new(0.6, 1.0), Bats::Left));
 }
 
 #[test]
@@ -290,12 +293,15 @@ fn a_touch_drag_with_a_little_drift_stays_the_pitch_it_meant() {
 
 #[test]
 fn a_keys_fastball_is_called_up_and_thrown_at_the_letters() {
-    let (at, kind) = key_pitch(Vec2::new(0.0, 1.0), true);
+    let (at, kind) = key_pitch(Vec2::new(0.0, 1.0), true, AUTHORED_ARM);
     assert_eq!(kind, PitchKind::Fastball);
     assert_eq!(at, Vec2::new(0.0, KEY_FASTBALL_Y));
     // A stick's aim is still the location and the call at once.
     let stick = Vec2::new(0.0, 0.9);
-    assert_eq!(key_pitch(stick, false), (stick, PitchKind::Fastball));
+    assert_eq!(
+        key_pitch(stick, false, AUTHORED_ARM),
+        (stick, PitchKind::Fastball)
+    );
 }
 
 #[test]
@@ -321,4 +327,32 @@ fn a_keyboard_slider_no_longer_starts_at_the_batter() {
         1.0,
     );
     assert!(key.x.abs() < full.x.abs() * 0.75, "{} vs {}", key.x, full.x);
+}
+
+#[test]
+fn the_other_arm_throws_the_mirror_image() {
+    let other = match AUTHORED_ARM {
+        Throws::Left => Throws::Right,
+        Throws::Right => Throws::Left,
+    };
+    for kind in [
+        PitchKind::Fastball,
+        PitchKind::Curveball,
+        PitchKind::Changeup,
+        PitchKind::Slider,
+        PitchKind::Sinker,
+    ] {
+        let a = kind.spin_for(AUTHORED_ARM);
+        let b = kind.spin_for(other);
+        assert_eq!(a, kind.spin());
+        assert_eq!((b.x, b.y, b.z), (a.x, -a.y, -a.z), "{kind:?}");
+        // Each pitch is called toward its own break, mirrored too.
+        let aim = kind.canonical_aim_for(other);
+        assert_eq!(PitchKind::called(aim, other), kind);
+        assert_eq!(aim.x, -kind.canonical_aim().x);
+    }
+    // The slider's sweep goes to the glove side: −X for a right-hander,
+    // +X for a lefty (a −Y spin sweeps a −Z pitch toward +X).
+    assert!(PitchKind::Slider.spin_for(Throws::Left).y < 0.0);
+    assert!(PitchKind::Slider.spin_for(Throws::Right).y > 0.0);
 }

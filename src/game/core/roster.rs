@@ -99,6 +99,110 @@ impl Default for Ratings {
     }
 }
 
+/// Which side of the plate a hitter bats from. Authored per player in
+/// `data/players.ron` (left out = right-handed, so an old file plays as
+/// before). A left-handed batter stands in the box on the first-base side,
+/// pulls toward the opposite field line from a right-hander, and the defense
+/// shades and covers second for him the other way. A switch-hitter bats
+/// from the side opposite the pitcher's throwing hand (per docs/BASEBALL.md,
+/// "Batting side").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bats {
+    #[default]
+    Right,
+    Left,
+    Switch,
+}
+
+impl Bats {
+    /// The world-X mirror of this side: `1.0` for a right-handed batter
+    /// (the side every authored number was tuned for), `-1.0` for a lefty.
+    /// Multiply any batter-relative x by it. A switch-hitter has no side
+    /// until he faces a pitcher ([`Bats::against`]); unresolved he reads as
+    /// right-handed.
+    pub fn mirror(self) -> f32 {
+        match self {
+            Bats::Right | Bats::Switch => 1.0,
+            Bats::Left => -1.0,
+        }
+    }
+
+    pub fn is_left(self) -> bool {
+        self == Bats::Left
+    }
+
+    /// The side he actually bats from against a pitcher throwing `throws`:
+    /// a switch-hitter takes the opposite side, so the breaking ball comes
+    /// toward him instead of away.
+    pub fn against(self, throws: Throws) -> Bats {
+        match (self, throws) {
+            (Bats::Switch, Throws::Right) => Bats::Left,
+            (Bats::Switch, Throws::Left) => Bats::Right,
+            (side, _) => side,
+        }
+    }
+
+    /// The other side of the plate (a switch-hitter stays a switch-hitter).
+    pub fn flipped(self) -> Bats {
+        match self {
+            Bats::Right => Bats::Left,
+            Bats::Left => Bats::Right,
+            Bats::Switch => Bats::Switch,
+        }
+    }
+
+    /// The scorecard letter.
+    pub fn letter(self) -> &'static str {
+        match self {
+            Bats::Right => "R",
+            Bats::Left => "L",
+            Bats::Switch => "S",
+        }
+    }
+}
+
+/// Which arm a player throws with — for the pitcher, which side of the
+/// rubber his pitches come from and which way they break. Authored per
+/// player in `data/players.ron` (left out = right-handed). A left-hander
+/// is the right-hander's mirror image (per docs/BASEBALL.md, "Pitching
+/// hand").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Throws {
+    #[default]
+    Right,
+    Left,
+}
+
+impl Throws {
+    /// `1.0` right-handed, `-1.0` left: multiply a pitcher-relative x by it.
+    pub fn mirror(self) -> f32 {
+        match self {
+            Throws::Right => 1.0,
+            Throws::Left => -1.0,
+        }
+    }
+
+    /// The scorecard letter.
+    pub fn letter(self) -> &'static str {
+        match self {
+            Throws::Right => "R",
+            Throws::Left => "L",
+        }
+    }
+}
+
+/// The arm of the pitcher on the mound, set by flow's `sync_batter` as each
+/// plate appearance begins (a reliever only comes in between batters).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OnMound(pub Throws);
+
+/// The side the batter at the plate hits from, set by flow's `sync_batter`
+/// as each plate appearance begins — the one place every system (the umpire's plunk window,
+/// the pull yaw, the CPU pitcher, the defense, the batter's rig) reads it.
+/// Right-handed until a roster says otherwise.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AtBat(pub Bats);
+
 /// One player: jersey name (A–Z only — the procedural jersey font's
 /// alphabet), number, and personal appearance recipe (authored in
 /// `data/players.ron`).
@@ -108,6 +212,8 @@ pub struct PlayerCard {
     pub number: u32,
     pub appearance: PlayerAppearance,
     pub ratings: Ratings,
+    pub bats: Bats,
+    pub throws: Throws,
 }
 
 /// One team's nine starters plus the bench.
@@ -128,6 +234,8 @@ impl TeamRoster {
                 number: d.number,
                 appearance: d.appearance,
                 ratings: d.ratings,
+                bats: d.bats,
+                throws: d.throws,
             })
             .collect();
         let bench = cards.split_off(LINEUP_SIZE as usize);

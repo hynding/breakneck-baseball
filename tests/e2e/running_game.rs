@@ -262,7 +262,12 @@ fn no_key_pitch_is_thrown_at_the_batter() {
         let cross = app.world().resource::<Play>().pitch_crossing().unwrap();
         println!("key {key} crossed at {cross}");
         assert!(
-            !rules::hits_batter(cross),
+            !rules::hits_batter(
+                cross,
+                app.world()
+                    .resource::<breakneck_baseball::game::roster::AtBat>()
+                    .0
+            ),
             "key {key} hit the batter at {cross}"
         );
         if strike {

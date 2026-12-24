@@ -485,3 +485,22 @@ fn set_fielders_are_clean_forever() {
         assert!(coach.observe(&s).is_empty());
     }
 }
+
+#[test]
+fn tag_up_runner_still_coming_back_from_his_lead_at_second_is_clean() {
+    // Contact catches him on his secondary lead at second (~6.8 m off):
+    // he is on his way back to tag, not leaving early.
+    let mut coach = Coach::default();
+    let bag = Vec3::new(0.0, 0.0, 38.8);
+    let mut s = snap(10.2, CoachPhase::InPlay);
+    s.contact = Some(contact(10.0, ContactClass::DeepFly, &[1]));
+    s.ball = Some(BallFacts {
+        pos: Vec3::new(0.0, 20.0, 60.0),
+        vel: Vec3::new(0.0, 5.0, 20.0),
+        predicted_landing: Some(Vec3::new(0.0, 0.0, 80.0)),
+    });
+    s.chaser = Some(0);
+    s.runners = vec![runner(1, bag + Vec3::new(-4.5, 0.0, -4.5), true)];
+    let f = coach.observe(&s);
+    assert_eq!(count(&f, CheckId::RunnerBreaks, Severity::Violation), 0);
+}

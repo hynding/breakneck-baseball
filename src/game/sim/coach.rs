@@ -158,6 +158,7 @@ struct WorldFacts<'w> {
     active: Res<'w, ActivePlay>,
     settled: Res<'w, RunnersSettled>,
     wind: Res<'w, rules::Wind>,
+    at_bat: Res<'w, crate::game::roster::AtBat>,
 }
 
 /// The play-by-play reports the per-frame tracker consumes.
@@ -277,7 +278,9 @@ fn build_snapshot(
         Phase::Result => CoachPhase::Result,
     };
 
-    let hbp = state.crossing.is_some_and(rules::hits_batter);
+    let hbp = state
+        .crossing
+        .is_some_and(|c| rules::hits_batter(c, facts.at_bat.0));
     let out_of_band = |y: f32| !(0.12..=2.4).contains(&y);
     let dirt = state.glove_y.is_some_and(out_of_band) || state.result_y.is_some_and(out_of_band);
     // A dropped third's untouched pitch legitimately never reaches the mitt —
@@ -360,7 +363,8 @@ fn build_snapshot(
         fielder_spots: crate::game::rules::set_spots(
             &facts.field,
             &facts.bases,
-            crate::game::rules::Situation::of(&facts.score, facts.ruleset.counts.innings),
+            crate::game::rules::Situation::of(&facts.score, facts.ruleset.counts.innings)
+                .facing(facts.at_bat.0),
         ),
         base_positions: facts.field.base_positions.clone(),
         runners: rigs

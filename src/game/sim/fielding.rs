@@ -1101,6 +1101,7 @@ fn return_to_spots(
     field: Res<FieldSpec>,
     bases: Res<rules::Bases>,
     score: Res<ScoreBoard>,
+    at_bat: Res<crate::game::roster::AtBat>,
     mut active: ResMut<ActivePlay>,
     ruleset: Res<Ruleset>,
     mut fielders: Query<(Entity, &Fielder, &Transform, &mut MoveIntent)>,
@@ -1117,7 +1118,7 @@ fn return_to_spots(
             &field,
             fielder.index,
             &bases,
-            rules::Situation::of(&score, ruleset.counts.innings),
+            rules::Situation::of(&score, ruleset.counts.innings).facing(at_bat.0),
         );
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 && held.contains(&entity) {
@@ -1158,6 +1159,7 @@ fn release_bag_men(
     field: Res<FieldSpec>,
     bases: Res<rules::Bases>,
     score: Res<ScoreBoard>,
+    at_bat: Res<crate::game::roster::AtBat>,
     mut active: ResMut<ActivePlay>,
     ruleset: Res<Ruleset>,
     mut fielders: Query<(&Fielder, &Transform, &mut MoveIntent)>,
@@ -1177,7 +1179,7 @@ fn release_bag_men(
             &field,
             fielder.index,
             &bases,
-            rules::Situation::of(&score, ruleset.counts.innings),
+            rules::Situation::of(&score, ruleset.counts.innings).facing(at_bat.0),
         );
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 {
@@ -1198,6 +1200,7 @@ fn cover_duel_throw(
     field: Res<FieldSpec>,
     bases: Res<rules::Bases>,
     score: Res<ScoreBoard>,
+    at_bat: Res<crate::game::roster::AtBat>,
     ruleset: Res<Ruleset>,
     mut cover: Local<Option<(usize, DuelThrowKind, Entity)>>,
     mut gloved: Local<bool>,
@@ -1223,7 +1226,7 @@ fn cover_duel_throw(
                 &field,
                 fielder.index,
                 &bases,
-                rules::Situation::of(&score, ruleset.counts.innings),
+                rules::Situation::of(&score, ruleset.counts.innings).facing(at_bat.0),
             ));
             intent.speed = RETURN_SPEED;
         }
@@ -1257,7 +1260,7 @@ fn cover_duel_throw(
         }
         let bag = cover_pos(&field, throw.target);
         let roles = rules::positions(&field);
-        let duty = rules::duel_cover(throw.target, throw.kind == DuelThrowKind::Steal)
+        let duty = rules::duel_cover(throw.target, throw.kind == DuelThrowKind::Steal, at_bat.0)
             .and_then(|pos| rules::fielder_at(roles.as_deref()?, pos));
         let by_duty = duty.and_then(|index| {
             fielders
@@ -1296,7 +1299,7 @@ fn cover_duel_throw(
             &field,
             fielder.index,
             &bases,
-            rules::Situation::of(&score, ruleset.counts.innings),
+            rules::Situation::of(&score, ruleset.counts.innings).facing(at_bat.0),
         ));
         intent.speed = RETURN_SPEED;
         return;
@@ -1315,6 +1318,7 @@ fn set_for_situation(
     field: Res<FieldSpec>,
     bases: Res<rules::Bases>,
     score: Res<ScoreBoard>,
+    at_bat: Res<crate::game::roster::AtBat>,
     ruleset: Res<Ruleset>,
     mut fielders: Query<(&Fielder, &Transform, &mut MoveIntent)>,
 ) {
@@ -1322,18 +1326,25 @@ fn set_for_situation(
         return;
     }
     for (fielder, tf, mut intent) in &mut fielders {
-        if intent.target.is_some() {
-            continue;
-        }
         let spot = rules::set_spot(
             &field,
             fielder.index,
             &bases,
-            rules::Situation::of(&score, ruleset.counts.innings),
+            rules::Situation::of(&score, ruleset.counts.innings).facing(at_bat.0),
         );
+        // A man still jogging back to where he stood for the last batter
+        // re-aims at this one's spot (a lefty moves the shade across).
+        if intent
+            .target
+            .is_some_and(|t| Vec2::new(t.x - spot.x, t.z - spot.z).length() <= 0.3)
+        {
+            continue;
+        }
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 {
             send_to_spot(&mut intent, away, spot, &ruleset);
+        } else if intent.target.is_some() {
+            intent.target = None;
         }
     }
 }

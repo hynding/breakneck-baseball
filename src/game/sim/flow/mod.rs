@@ -32,6 +32,7 @@ use crate::game::ai::{
 };
 use crate::game::highlight::{BestPlay, PlayFacts};
 use crate::game::mojo::{Mojo, PaResult};
+use crate::game::roster::{AtBat, OnMound};
 use crate::game::rules::{self, Bases, BattingOrder, Outcome};
 use crate::game::variant::Ruleset;
 use crate::game::{GameState, Team};
@@ -894,26 +895,40 @@ impl PlayBanner {
 }
 
 /// Puts the batter due up (his roster card's ratings) into [`Bases`], so
-/// every race on contact runs at his own speed. Writes only when he
-/// changes, keeping `Bases` change detection (the runner mirror's cue)
-/// quiet.
+/// every race on contact runs at his own speed, his batting side into
+/// [`AtBat`] (a switch-hitter's against this pitcher), and the pitcher's arm
+/// into [`OnMound`]. Writes only when he changes, keeping `Bases` change detection
+/// (the runner mirror's cue) quiet. The side changes only before a pitch:
+/// the order advances the moment a plate appearance ends, but the man who
+/// just struck out is still the one walking off, and the reaction shot and
+/// the defense's jog back are his until the next batter steps in.
 fn sync_batter(
+    play: Res<Play>,
     rosters: Option<Res<crate::game::roster::Rosters>>,
     order: Res<BattingOrder>,
     score: Res<crate::game::ScoreBoard>,
     mut bases: ResMut<Bases>,
+    mut at_bat: ResMut<AtBat>,
+    mut on_mound: ResMut<OnMound>,
 ) {
     let Some(rosters) = rosters else {
         return;
     };
     let team = score.batting_team();
-    let batter = rosters
-        .team(team)
-        .batting(order.current(team))
-        .ratings
-        .runner();
+    let card = rosters.team(team).batting(order.current(team));
+    let batter = card.ratings.runner();
     if bases.batter() != batter {
         bases.set_batter(batter);
+    }
+    if play.phase == Phase::PrePitch {
+        let throws = rosters.team(score.fielding_team()).card(0).throws;
+        let bats = card.bats.against(throws);
+        if at_bat.0 != bats {
+            at_bat.0 = bats;
+        }
+        if on_mound.0 != throws {
+            on_mound.0 = throws;
+        }
     }
 }
 
@@ -1152,6 +1167,8 @@ impl Plugin for FlowPlugin {
         app.init_resource::<Play>()
             .init_resource::<Bases>()
             .init_resource::<BattingOrder>()
+            .init_resource::<AtBat>()
+            .init_resource::<OnMound>()
             .init_resource::<LeadState>()
             .init_resource::<CpuConfig>()
             .init_resource::<CpuState>()

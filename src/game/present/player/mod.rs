@@ -19,6 +19,7 @@ use bevy::prelude::*;
 use crate::game::GameState;
 
 mod behavior;
+mod mirror;
 mod rig;
 
 // Genuinely used in this module tree (spawn_rig by `rig`'s own spawn_players
@@ -162,6 +163,13 @@ impl Plugin for PlayerPlugin {
                     // executor's worker-timing tie-break.
                     .after(crate::game::flow::PhaseSet)
                     .run_if(in_state(GameState::Playing)),
+            )
+            // After every Update system that assigns rig materials (team
+            // recolours, skin tones, gear), so the mirrored batter's copies
+            // win the frame.
+            .add_systems(
+                PostUpdate,
+                (mirror::mirror_pitcher, mirror::mirror_batter).chain(),
             );
     }
 }
