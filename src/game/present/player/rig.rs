@@ -23,7 +23,8 @@ use super::{
 };
 
 /// Where the batter stands: the centre of his side of the right-handed
-/// batter's box (+X of the plate, docs/BASEBALL.md). Public so the camera
+/// batter's box (+X of the plate, docs/BASEBALL.md); a left-hander stands
+/// at its mirror, −X (`runner::batter_returns`). Public so the camera
 /// framing tests can prove the duel shot really contains him.
 pub const BATTER_STAND_X: f32 = 0.7;
 

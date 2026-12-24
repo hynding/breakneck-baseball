@@ -195,6 +195,16 @@ fn render_identity_tab(ui: &mut egui::Ui, def: &mut PlayerDef) -> bool {
             .add(egui::DragValue::new(&mut def.number).range(0..=99))
             .changed();
     });
+    ui.horizontal(|ui| {
+        ui.label("Bats");
+        use crate::game::roster::Bats;
+        changed |= radio_grid(
+            ui,
+            &[Bats::Right, Bats::Left],
+            &["Right", "Left"],
+            &mut def.bats,
+        );
+    });
     changed
 }
 

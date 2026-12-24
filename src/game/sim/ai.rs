@@ -391,7 +391,14 @@ pub(crate) fn chase_rate(balls: u32, strikes: u32) -> f32 {
 /// location bias plus the skill `scatter`, then fitted into the kind's
 /// [`PitchKind::from_aim`] region so the pitch called is the pitch thrown —
 /// scatter used to turn wide heaters and short sliders into changeups.
-pub(crate) fn pitch_aim(kind: PitchKind, scatter: Vec2, balls: u32, chase: bool) -> Vec2 {
+/// `bats` is the hitter's side: the inside edge it must not cross is his.
+pub(crate) fn pitch_aim(
+    kind: PitchKind,
+    scatter: Vec2,
+    balls: u32,
+    chase: bool,
+    bats: crate::game::roster::Bats,
+) -> Vec2 {
     let mut aim = scatter;
     match kind {
         PitchKind::Fastball => {
@@ -423,7 +430,11 @@ pub(crate) fn pitch_aim(kind: PitchKind, scatter: Vec2, balls: u32, chase: bool)
     // (`rules::hits_batter`), so the inside edge is the limit. A sweeping
     // slider can still ride in from there — the honest plunking stays, the
     // deliberate one goes.
-    let aim = aim.clamp(Vec2::new(-0.45, -1.0), Vec2::splat(1.0));
+    // Against a lefty (standing at −X, aim +x) the edge is mirrored.
+    let aim = match bats {
+        crate::game::roster::Bats::Right => aim.clamp(Vec2::new(-0.45, -1.0), Vec2::splat(1.0)),
+        crate::game::roster::Bats::Left => aim.clamp(Vec2::splat(-1.0), Vec2::new(0.45, 1.0)),
+    };
     fit_aim_to_kind(aim, kind)
 }
 
@@ -522,6 +533,7 @@ pub fn cpu_defense(
     mut cpu: ResMut<CpuState>,
     mut intents: ResMut<Intents>,
     mut pitch_override: ResMut<PitchOverride>,
+    at_bat: Res<crate::game::roster::AtBat>,
 ) {
     let team = score.fielding_team();
     if controllers.source(team) != InputSource::Cpu {
@@ -620,7 +632,7 @@ pub fn cpu_defense(
                 call_pitch(cpu.roll(4.3), score.balls, score.strikes)
             };
             let chase = !challenge && cpu.roll(4.9) < chase_rate(score.balls, score.strikes);
-            pitch_aim(kind, scatter, score.balls, chase)
+            pitch_aim(kind, scatter, score.balls, chase, at_bat.0)
         };
 
         let intent = intents.get_mut(team);

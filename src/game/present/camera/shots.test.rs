@@ -483,6 +483,7 @@ fn inputs(field: &FieldSpec) -> ShotInputs<'_> {
         still: false,
         exit: None,
         track: TrackFrame::default(),
+        batter_side: 1.0,
     }
 }
 

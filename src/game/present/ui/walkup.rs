@@ -136,7 +136,13 @@ pub(super) fn paint_walkup_card(
             match line.0 {
                 WalkUpLine::Title => ("UP TO BAT".to_string(), ui.accent),
                 WalkUpLine::Name => (card.name.clone(), ui.text_primary),
-                WalkUpLine::Number => (format!("#{}", card.number), ui.text_primary),
+                WalkUpLine::Number => {
+                    let bats = match card.bats {
+                        crate::game::roster::Bats::Right => "R",
+                        crate::game::roster::Bats::Left => "L",
+                    };
+                    (format!("#{}  BATS {bats}", card.number), ui.text_primary)
+                }
                 WalkUpLine::Slot => (
                     // Plain ASCII: the bundled font has no middle dot, and a glyph
                     // fallback is not worth risking on wasm.

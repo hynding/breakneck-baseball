@@ -67,7 +67,8 @@ the white 0.61 × 0.152 m rubber.
 
 In the game: `field::spawn_bases` uses 0.457 m bags and a 0.43 m plate slab;
 the batter rig stands in the right-handed box at x ≈ +0.7 facing −X (the
-plate), per `player::spawn_players`. `field::spawn_chalk_lines` paints both
+plate), per `player::spawn_players`, or mirrored in the left-handed box at
+x ≈ −0.7 (see "Batting side"). `field::spawn_chalk_lines` paints both
 batter's-box outlines and the two foul lines (home → first/third → fence,
 direction taken from the live `FieldSpec::base_positions`, not a hardcoded
 45°) as flat chalk-white quads on the ground; `field::foul_line_span` offsets
@@ -346,10 +347,37 @@ bunt late and close with nobody out and a runner on first or second,
 sends each bag's
 man to it on a ball in play, sends the cutoff man out on the line to
 second (half way, at most 25 m past the bag), and gives a throw from the
-battery to the man whose bag it is. Every batter hits right-handed, so the
-second baseman takes a steal of second. When the first baseman fields
+battery to the man whose bag it is: on a steal of second, the second
+baseman against a right-handed batter and the shortstop against a lefty.
+Everyone but the catcher shades 2° about the plate toward the batter's
+pull side (`PULL_SHADE_DEG`, the CPU's measured average spray, see
+"Batting side"). When the first baseman fields
 the ball, the pitcher covers first and takes the throw. Parks whose spots
 don't read as a nine-man defense (the yard) keep the nearest-man rule.
+
+## Batting side (MLB.com; Wikipedia, *Shortstop*)
+
+A hitter bats from one side of the plate. Left-handed batters took 44.0%
+of MLB plate appearances in 2025 and 48.9% in 2026 (39.5% in 2022),
+counting switch-hitters batting left (MLB.com, "Lefty batters are
+dominating in 2026"). A left-hander stands in the box on the first-base
+side, and his pull side is right field. The defense moves with him: "most
+hitters have a tendency to pull the ball slightly", so against a
+right-hander the shortstop shades toward third and against a left-hander
+toward first, and the shortstop covers second on a steal "only when a
+left-handed hitter is batting" (Wikipedia, *Shortstop*).
+
+What the game does: `data/players.ron` gives each player `bats` (left out
+is right-handed). Four of each side's eight position players bat left,
+alternating down the order from the 2-hole, so about 44% of plate
+appearances come from the left side. A lefty is the right-hander's mirror
+image: he stands at x ≈ −0.7, the rig's root is scaled −1 on X so every
+stance and swing clip plays mirrored (`player::mirror`), the plunk window
+(`rules::hits_batter`) and the timing pull yaw (`rules::apply_contact_quality`)
+flip, the CPU pitcher's never-at-the-batter edge flips (`ai::pitch_aim`),
+and the catcher-POV, batting, walk-up and strikeout shots mirror with
+him. The swing aim stays field-relative (stick right is the first-base
+side for both). There are no left-handed pitchers or switch-hitters yet.
 
 ## Who takes the ball (coaching conventions)
 
@@ -681,6 +709,8 @@ CLAUDE.md's architecture notes for how each maps.
 ## Sources
 
 - [Wikipedia — Center fielder](https://en.wikipedia.org/wiki/Center_fielder) (fly-ball priority)
+- [MLB.com — Lefty batters are dominating in 2026](https://www.mlb.com/news/lefty-batters-dominating-2026)
+- [Wikipedia — Shortstop](https://en.wikipedia.org/wiki/Shortstop)
 - [Wikipedia — Baseball positioning](https://en.wikipedia.org/wiki/Baseball_positioning) (double-play depth, corners in)
 - [Sports Info Solutions — The effectiveness of infield-in defense](https://www.sportsinfosolutions.com/2019/05/03/the-effectiveness-of-infield-in-defense/)
 - [Wikipedia — Covering a base](https://en.wikipedia.org/wiki/Covering_a_base)

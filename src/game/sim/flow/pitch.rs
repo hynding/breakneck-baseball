@@ -9,7 +9,7 @@ use crate::game::animation::{AnimClip, Playing};
 use crate::game::ball::{Baseball, HitEvent, InFlight, PitchEvent};
 use crate::game::input::Intents;
 use crate::game::player::{CatcherRole, Pitcher};
-use crate::game::roster::Ratings;
+use crate::game::roster::{AtBat, Ratings};
 use crate::game::rules::{self, Bases, BattingOrder, Outcome, StrikeCall};
 use crate::game::variant::{FieldSpec, Ruleset};
 
@@ -479,7 +479,7 @@ pub(super) fn pitch_live(
     mut contact_ev: MessageWriter<ContactEvent>,
     mut banner: MessageWriter<PlayBanner>,
     mut order: ResMut<BattingOrder>,
-    (mojo, wind): (Res<crate::game::mojo::Mojo>, Res<rules::Wind>),
+    (mojo, wind, at_bat): (Res<crate::game::mojo::Mojo>, Res<rules::Wind>, Res<AtBat>),
     (rosters, conditions): (
         Option<Res<crate::game::roster::Rosters>>,
         Option<Res<crate::game::weather::Conditions>>,
@@ -626,7 +626,7 @@ pub(super) fn pitch_live(
                 let base = rules::hit_velocity(dt_ms, aim, &rules.batting);
                 // Warm air carries, cold air holds it up (`Conditions::carry`).
                 let air = conditions.as_ref().map_or(1.0, |c| c.carry());
-                let velocity = rules::apply_contact_quality(base, quality, dt_ms, &rules)
+                let velocity = rules::apply_contact_quality(base, quality, dt_ms, at_bat.0, &rules)
                     * ratings.power_factor()
                     * air;
                 // The ball leaves the bat from the contact band, not from
@@ -703,7 +703,7 @@ pub(super) fn pitch_live(
             judge_whiff(cross, &mut play, &mut ump, &mut order, batter)
         } else {
             let cross = play.pitch.crossing.unwrap_or(Vec2::new(pos.x, pos.y));
-            judge_take(cross, &mut play, &mut ump, &mut order, batter)
+            judge_take(cross, at_bat.0, &mut play, &mut ump, &mut order, batter)
         };
         end_pitch(&mut play, &rules.pace, beat);
     }
@@ -716,12 +716,13 @@ pub(super) fn pitch_live(
 /// grades the pitch where the umpire saw it.
 fn judge_take(
     cross: Vec2,
+    bats: crate::game::roster::Bats,
     play: &mut Play,
     ump: &mut Umpire,
     order: &mut BattingOrder,
     batter: crate::game::Team,
 ) -> ResultBeat {
-    if rules::hits_batter(cross) {
+    if rules::hits_batter(cross, bats) {
         // Dead ball: the batter takes first, forced runners move.
         ump.hit_by_pitch();
         order.advance(batter);
@@ -958,6 +959,7 @@ fn settle_batted_ball(
 pub(super) fn catcher_receives(
     mut play: ResMut<Play>,
     bases: Res<Bases>,
+    at_bat: Res<AtBat>,
     catchers: Query<(Entity, &Transform), (With<CatcherRole>, Without<Baseball>)>,
     mut ball_q: Query<
         (Entity, &mut Transform, &mut Velocity, &mut Visibility),
@@ -1016,7 +1018,7 @@ pub(super) fn catcher_receives(
             return;
         }
         let cross = play.pitch.crossing.unwrap_or(Vec2::new(pos.x, pos.y));
-        if rules::hits_batter(cross) {
+        if rules::hits_batter(cross, at_bat.0) {
             return; // headed for an HBP call: stays visible, plays through
         }
         let runners = (0..bases.count()).any(|b| bases.is_occupied(b));

@@ -233,6 +233,12 @@ pub(super) const REACTION_EYE: Vec3 = Vec3::new(-4.6, 1.35, -0.6);
 pub(super) const REACTION_TARGET: Vec3 = Vec3::new(0.35, 1.0, -1.0);
 const REACTION_FOV: f32 = 40.0_f32.to_radians();
 
+/// A plate shot authored around the right-handed batter's box, for the
+/// batter on `side` (1 right-handed, −1 left): mirrored across the plate.
+pub(super) fn batter_side(v: Vec3, side: f32) -> Vec3 {
+    Vec3::new(v.x * side, v.y, v.z)
+}
+
 /// The crowd shot's lens, the dive cam's, and the pile-up's.
 const CROWD_FOV: f32 = 32.0_f32.to_radians();
 const DIVE_FOV: f32 = 38.0_f32.to_radians();
@@ -449,6 +455,9 @@ pub(super) struct ShotInputs<'a> {
     pub exit: Option<Vec3>,
     /// What the Standard tracking camera holds besides the ball.
     pub track: TrackFrame,
+    /// The batter's side (`Bats::mirror`): the plate shots mirror for a
+    /// lefty.
+    pub batter_side: f32,
 }
 
 /// What [`Shot::Tracking`] keeps in frame besides the ball.
@@ -469,7 +478,8 @@ impl Shot {
         let wide = || ShotSpec::new(field.broadcast_eye, field.broadcast_target, BROADCAST_FOV);
         match (self, inp.ball) {
             (Shot::Duel(v), _) => {
-                let (eye, target, fov) = v.nudged_framing(field, inp.aspect, inp.duel_fov_nudge);
+                let (eye, target, fov) =
+                    v.nudged_framing(field, inp.aspect, inp.duel_fov_nudge, inp.batter_side);
                 ShotSpec::new(eye, target, fov)
             }
             (Shot::BallFollow, Some(ball)) if !inp.home_run => {
@@ -530,8 +540,16 @@ impl Shot {
                 let (eye, target) = base_cam(field, base);
                 ShotSpec::new(eye, target, PLAY_CAM_FOV)
             }
-            (Shot::WalkUp, _) => ShotSpec::new(WALKUP_EYE, WALKUP_TARGET, WALKUP_FOV),
-            (Shot::ReactionCam, _) => ShotSpec::new(REACTION_EYE, REACTION_TARGET, REACTION_FOV),
+            (Shot::WalkUp, _) => ShotSpec::new(
+                batter_side(WALKUP_EYE, inp.batter_side),
+                batter_side(WALKUP_TARGET, inp.batter_side),
+                WALKUP_FOV,
+            ),
+            (Shot::ReactionCam, _) => ShotSpec::new(
+                batter_side(REACTION_EYE, inp.batter_side),
+                batter_side(REACTION_TARGET, inp.batter_side),
+                REACTION_FOV,
+            ),
             (Shot::CrowdCam, _) => {
                 let exit = inp.exit.unwrap_or(Vec3::new(0.0, 0.0, field.fence_center));
                 let (eye, target) = crowd_cam(field, exit);

@@ -99,6 +99,54 @@ impl Default for Ratings {
     }
 }
 
+/// Which side of the plate a hitter bats from. Authored per player in
+/// `data/players.ron` (left out = right-handed, so an old file plays as
+/// before). A left-handed batter stands in the box on the first-base side,
+/// pulls toward the opposite field line from a right-hander, and the defense
+/// shades and covers second for him the other way (per docs/BASEBALL.md,
+/// "Batting side").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bats {
+    #[default]
+    Right,
+    Left,
+}
+
+impl Bats {
+    /// The world-X mirror of this side: `1.0` for a right-handed batter
+    /// (the side every authored number was tuned for), `-1.0` for a lefty.
+    /// Multiply any batter-relative x by it.
+    pub fn mirror(self) -> f32 {
+        match self {
+            Bats::Right => 1.0,
+            Bats::Left => -1.0,
+        }
+    }
+
+    pub fn is_left(self) -> bool {
+        self == Bats::Left
+    }
+
+    /// The side of the batter due up for `team`, or right-handed when no
+    /// rosters are loaded (bare test harnesses).
+    pub fn up(
+        rosters: Option<&Rosters>,
+        order: &crate::game::rules::BattingOrder,
+        team: Team,
+    ) -> Bats {
+        rosters.map_or(Bats::Right, |r| {
+            r.team(team).batting(order.current(team)).bats
+        })
+    }
+}
+
+/// The side the batter at the plate hits from, set by flow's `sync_batter`
+/// as each plate appearance begins — the one place every system (the umpire's plunk window,
+/// the pull yaw, the CPU pitcher, the defense, the batter's rig) reads it.
+/// Right-handed until a roster says otherwise.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AtBat(pub Bats);
+
 /// One player: jersey name (A–Z only — the procedural jersey font's
 /// alphabet), number, and personal appearance recipe (authored in
 /// `data/players.ron`).
@@ -108,6 +156,7 @@ pub struct PlayerCard {
     pub number: u32,
     pub appearance: PlayerAppearance,
     pub ratings: Ratings,
+    pub bats: Bats,
 }
 
 /// One team's nine starters plus the bench.
@@ -128,6 +177,7 @@ impl TeamRoster {
                 number: d.number,
                 appearance: d.appearance,
                 ratings: d.ratings,
+                bats: d.bats,
             })
             .collect();
         let bench = cards.split_off(LINEUP_SIZE as usize);

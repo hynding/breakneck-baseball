@@ -199,6 +199,13 @@ pub struct PlayerDef {
     /// Scouting grades; any left out are league average.
     #[serde(default, skip_serializing_if = "is_average")]
     pub ratings: crate::game::roster::Ratings,
+    /// Batting side; left out is right-handed.
+    #[serde(default, skip_serializing_if = "is_right")]
+    pub bats: crate::game::roster::Bats,
+}
+
+fn is_right(b: &crate::game::roster::Bats) -> bool {
+    *b == crate::game::roster::Bats::Right
 }
 
 fn is_average(r: &crate::game::roster::Ratings) -> bool {

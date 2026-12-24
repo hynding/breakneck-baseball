@@ -52,6 +52,7 @@ pub(super) fn hide_occluders(
     field: Res<FieldSpec>,
     rig: Res<BroadcastRig>,
     mode: Res<CameraMode>,
+    at_bat: Option<Res<crate::game::roster::AtBat>>,
     mut subjects: Query<
         (&Transform, &mut Visibility, Has<CatcherRole>),
         Or<(With<CatcherRole>, With<PlateUmpire>)>,
@@ -70,7 +71,8 @@ pub(super) fn hide_occluders(
     // The FOV this call computes is discarded (occlusion only cares about the
     // eye/target axis), so the aspect passed through doesn't matter — the
     // reference aspect keeps this a no-op correction.
-    let (eye, target, _) = view.framing(&field, DUEL_REFERENCE_ASPECT);
+    let side = at_bat.map_or(1.0, |a| a.0.mirror());
+    let (eye, target, _) = view.nudged_framing(&field, DUEL_REFERENCE_ASPECT, 0.0, side);
     for (transform, mut visibility, _is_catcher) in &mut subjects {
         // Occlusion only makes sense for the camera actually looking through
         // this axis: in Orbit the player is free-looking with a completely
@@ -249,14 +251,19 @@ type RunnerPaths<'w, 's> = (
     Query<'w, 's, (), With<Departed>>,
 );
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn broadcast_camera(
     time: Res<Time>,
     play: Res<Play>,
     field: Res<FieldSpec>,
     view: Res<DuelView>,
     // (Paired to stay inside Bevy's 16-parameter system limit.)
-    (kick, settings, score): (Res<CameraKick>, Option<Res<Settings>>, Res<ScoreBoard>),
+    (kick, settings, score, at_bat): (
+        Res<CameraKick>,
+        Option<Res<Settings>>,
+        Res<ScoreBoard>,
+        Option<Res<crate::game::roster::AtBat>>,
+    ),
     active: Res<ActivePlay>,
     wind: Res<rules::Wind>,
     mut live: MessageReader<LiveBallEvent>,
@@ -479,6 +486,7 @@ pub(super) fn broadcast_camera(
         duel_fov_nudge: f32::from(settings.as_ref().map_or(0, |s| s.duel_fov)).to_radians(),
         still: settings.as_ref().is_some_and(|s| s.reduce_motion),
         exit: cue.exit,
+        batter_side: at_bat.as_ref().map_or(1.0, |a| a.0.mirror()),
         track: TrackFrame {
             airborne: !grounder && !landed,
             chaser: active

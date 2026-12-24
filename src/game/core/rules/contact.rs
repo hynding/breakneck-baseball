@@ -3,6 +3,7 @@
 
 use bevy::math::{Vec2, Vec3};
 
+use crate::game::roster::Bats;
 use crate::game::variant::{FieldSpec, Ruleset};
 
 use crate::game::park::ZoneOutcome;
@@ -223,6 +224,7 @@ pub fn contact_quality(dt_ms: f32, rules: &Ruleset) -> ContactQuality {
 /// hit mapping (see CLAUDE.md), so −X is the right-handed batter's pull side:
 /// an early (negative `dt_ms`) swing yields a negative yaw that rotates the ball
 /// toward −X, i.e. pulls it. Late (positive) contact pushes the other way.
+/// A left-handed batter (`bats`) mirrors the yaw.
 ///
 /// `Whiff`/`FoulTip` never reach here (they put no ball in play); they return
 /// `base` unchanged so the match stays exhaustive.
@@ -230,6 +232,7 @@ pub fn apply_contact_quality(
     base: Vec3,
     quality: ContactQuality,
     dt_ms: f32,
+    bats: Bats,
     rules: &Ruleset,
 ) -> Vec3 {
     let exit_mult = match quality {
@@ -242,7 +245,7 @@ pub fn apply_contact_quality(
     // Rotate the horizontal (x, z) launch about +Y by the pull yaw. Matching
     // `hit_velocity`'s spray convention (x = h·sin θ, z = h·cos θ), a positive
     // yaw increases θ (toward +X) and a negative yaw decreases it (toward −X).
-    let yaw = rules.batting.pull_yaw_per_ms * dt_ms;
+    let yaw = rules.batting.pull_yaw_per_ms * dt_ms * bats.mirror();
     let (s, c) = yaw.sin_cos();
     Vec3::new(
         scaled.x * c + scaled.z * s,

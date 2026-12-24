@@ -269,8 +269,8 @@ fn perfect_contact_is_faster_than_solid() {
     // must beat Solid's (whatever the shipped tuning sets them to, Perfect
     // is always the harder-hit ball — see `variant.rs`/tests/balance_sim.rs).
     let base = hit_velocity(0.0, Vec2::ZERO, &r.batting);
-    let perfect = apply_contact_quality(base, ContactQuality::Perfect, 0.0, &r);
-    let solid = apply_contact_quality(base, ContactQuality::Solid, 0.0, &r);
+    let perfect = apply_contact_quality(base, ContactQuality::Perfect, 0.0, Bats::Right, &r);
+    let solid = apply_contact_quality(base, ContactQuality::Solid, 0.0, Bats::Right, &r);
     assert!(perfect.length() > solid.length());
     // Dead-on (dt = 0) leaves the launch *direction* untouched — the
     // quality only scales exit speed, it doesn't add pull yaw at zero
@@ -287,14 +287,17 @@ fn early_contact_pulls_toward_minus_x() {
     let base = hit_velocity(0.0, Vec2::ZERO, &r.batting);
     assert!(base.x.abs() < 1e-4, "base swing must start straightaway");
     // Early (negative dt) is the right-handed batter's pull: −X.
-    let early = apply_contact_quality(base, ContactQuality::Solid, -80.0, &r);
+    let early = apply_contact_quality(base, ContactQuality::Solid, -80.0, Bats::Right, &r);
     assert!(
         early.x < 0.0,
         "an early swing must pull toward −X (got x = {})",
         early.x
     );
     // Late (positive dt) pushes the opposite way: +X.
-    let late = apply_contact_quality(base, ContactQuality::Solid, 80.0, &r);
+    let late = apply_contact_quality(base, ContactQuality::Solid, 80.0, Bats::Right, &r);
+    // A left-hander's early swing pulls the other way.
+    let lefty_early = apply_contact_quality(base, ContactQuality::Solid, -80.0, Bats::Left, &r);
+    assert!((lefty_early.x + early.x).abs() < 1e-4 && (lefty_early.z - early.z).abs() < 1e-4);
     assert!(
         late.x > 0.0,
         "a late swing must push toward +X (got x = {})",
@@ -356,7 +359,7 @@ fn early_contact_lifts_and_late_contact_tops_the_ball() {
 fn perfect_carry_ft(dt_ms: f32, aim: Vec2) -> f32 {
     let r = std_rules();
     let base = hit_velocity(dt_ms, aim, &r.batting);
-    let v = apply_contact_quality(base, ContactQuality::Perfect, dt_ms, &r);
+    let v = apply_contact_quality(base, ContactQuality::Perfect, dt_ms, Bats::Right, &r);
     let (landing, _) = predict_landing(
         v,
         hit_spin(v),
@@ -413,6 +416,7 @@ fn the_power_grade_moves_the_longest_drive_only_a_little() {
                     hit_velocity(dt, aim, &r.batting),
                     ContactQuality::Perfect,
                     dt,
+                    Bats::Right,
                     &r,
                 ) * factor;
                 let (landing, _) = predict_landing(

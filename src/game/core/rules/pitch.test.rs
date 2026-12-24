@@ -137,7 +137,7 @@ fn full_inside_fastball_plunks_the_batter() {
     // screen-left side) crosses inside the batter's body window.
     let cross = simulate_pitch(PitchKind::Fastball, Vec2::new(-1.0, 0.0));
     assert!(
-        hits_batter(cross),
+        hits_batter(cross, Bats::Right),
         "crossing ({:.2}, {:.2}) should hit the batter",
         cross.x,
         cross.y
@@ -147,10 +147,13 @@ fn full_inside_fastball_plunks_the_batter() {
 
 #[test]
 fn batter_window_boundaries() {
-    assert!(hits_batter(Vec2::new(0.6, 1.0)));
-    assert!(!hits_batter(Vec2::new(0.4, 1.0))); // inside pitch, no contact
-    assert!(!hits_batter(Vec2::new(-0.6, 1.0))); // away side — no batter there
-    assert!(!hits_batter(Vec2::new(0.6, 2.2))); // sails over his head
+    assert!(hits_batter(Vec2::new(0.6, 1.0), Bats::Right));
+    assert!(!hits_batter(Vec2::new(0.4, 1.0), Bats::Right)); // inside pitch, no contact
+    assert!(!hits_batter(Vec2::new(-0.6, 1.0), Bats::Right)); // away side — no batter there
+    assert!(!hits_batter(Vec2::new(0.6, 2.2), Bats::Right)); // sails over his head
+    // A lefty stands on the other side of the plate.
+    assert!(hits_batter(Vec2::new(-0.6, 1.0), Bats::Left));
+    assert!(!hits_batter(Vec2::new(0.6, 1.0), Bats::Left));
 }
 
 #[test]

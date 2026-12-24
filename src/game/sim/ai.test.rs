@@ -1,6 +1,7 @@
 //! Unit tests for [`super`] — the ai module.
 
 use super::*;
+use crate::game::roster::Bats;
 
 #[test]
 fn draw_target_dt_is_deterministic_and_bounded() {
@@ -210,13 +211,18 @@ fn the_pitch_called_is_the_pitch_thrown() {
                 let scatter = Vec2::new(ix as f32, iy as f32 * 0.5) * (0.9 / steps as f32);
                 for balls in 0..=3 {
                     for chase in [false, true] {
-                        let aim = pitch_aim(kind, scatter, balls, chase);
-                        assert_eq!(
-                            PitchKind::from_aim(aim),
-                            kind,
-                            "{scatter} b={balls} {chase}"
-                        );
-                        assert!(aim.x >= -0.45, "never aimed at the batter: {aim}");
+                        for bats in [Bats::Right, Bats::Left] {
+                            let aim = pitch_aim(kind, scatter, balls, chase, bats);
+                            assert_eq!(
+                                PitchKind::from_aim(aim),
+                                kind,
+                                "{scatter} b={balls} {chase} {bats:?}"
+                            );
+                            assert!(
+                                aim.x * bats.mirror() >= -0.45,
+                                "never aimed at the batter: {aim} {bats:?}"
+                            );
+                        }
                     }
                 }
             }
@@ -235,8 +241,8 @@ fn chase_pitches_only_with_the_hitter_in_a_hole() {
         assert_eq!(chase_rate(b, s), 0.0, "{b}-{s}");
     }
     // The chase heater sits above where the regular one does.
-    let fb = pitch_aim(PitchKind::Fastball, Vec2::ZERO, 0, false);
-    let up = pitch_aim(PitchKind::Fastball, Vec2::ZERO, 0, true);
+    let fb = pitch_aim(PitchKind::Fastball, Vec2::ZERO, 0, false, Bats::Right);
+    let up = pitch_aim(PitchKind::Fastball, Vec2::ZERO, 0, true, Bats::Right);
     assert!(up.y > fb.y);
 }
 

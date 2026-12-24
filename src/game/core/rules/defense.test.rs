@@ -10,8 +10,14 @@ fn std() -> FieldSpec {
 fn sit(outs: u32) -> Situation {
     Situation {
         outs,
-        late_and_close: false,
+        ..Default::default()
     }
+}
+
+/// Fielder `i`'s ordinary spot against a right-handed batter: bases empty,
+/// nobody out, early.
+fn normal(field: &FieldSpec, i: usize) -> Vec3 {
+    set_spot(field, i, &Bases::new(3), sit(0))
 }
 
 #[test]
@@ -47,9 +53,6 @@ fn the_first_baseman_holds_a_runner_on_and_the_middle_plays_for_two() {
     let short = fielder_at(&roles, Position::Short).unwrap();
     let third = fielder_at(&roles, Position::Third).unwrap();
 
-    let empty = Bases::new(3);
-    assert_eq!(set_spots(&field, &empty, sit(0)), field.fielder_positions);
-
     let mut on_first = Bases::new(3);
     on_first.set(0, true);
     let held = set_spot(&field, first, &on_first, sit(0));
@@ -58,18 +61,21 @@ fn the_first_baseman_holds_a_runner_on_and_the_middle_plays_for_two() {
         "1B holds at the bag: {held:?}"
     );
     for mid in [second, short] {
-        let spot = field.fielder_positions[mid];
+        let spot = normal(&field, mid);
         let dp = set_spot(&field, mid, &on_first, sit(1));
         assert!(
             dp.distance(field.bag(1)) < spot.distance(field.bag(1)) - 2.0,
             "double-play depth is nearer the bag"
         );
         // Two out: no double play to turn, back to normal depth.
-        assert_eq!(set_spot(&field, mid, &on_first, sit(2)), spot);
+        assert_eq!(
+            set_spot(&field, mid, &on_first, sit(2)),
+            normal(&field, mid)
+        );
     }
     assert_eq!(
         set_spot(&field, third, &on_first, sit(0)),
-        field.fielder_positions[third]
+        normal(&field, third)
     );
 
     // First and second: nobody to hold on (the bag ahead is full).
@@ -77,7 +83,7 @@ fn the_first_baseman_holds_a_runner_on_and_the_middle_plays_for_two() {
     first_and_second.set(1, true);
     assert_eq!(
         set_spot(&field, first, &first_and_second, sit(0)),
-        field.fielder_positions[first]
+        normal(&field, first)
     );
 }
 
@@ -105,10 +111,35 @@ fn bags_are_covered_by_duty() {
 
 #[test]
 fn throws_from_the_battery_go_to_the_man_whose_bag_it_is() {
-    assert_eq!(duel_cover(0, false), Some(Position::First));
-    assert_eq!(duel_cover(1, true), Some(Position::Second));
-    assert_eq!(duel_cover(1, false), Some(Position::Short));
-    assert_eq!(duel_cover(2, true), Some(Position::Third));
+    for bats in [Bats::Right, Bats::Left] {
+        assert_eq!(duel_cover(0, false, bats), Some(Position::First));
+        assert_eq!(duel_cover(1, false, bats), Some(Position::Short));
+        assert_eq!(duel_cover(2, true, bats), Some(Position::Third));
+    }
+    // A steal of second: the middle man away from the hitter's pull side.
+    assert_eq!(duel_cover(1, true, Bats::Right), Some(Position::Second));
+    assert_eq!(duel_cover(1, true, Bats::Left), Some(Position::Short));
+}
+
+#[test]
+fn the_defense_shades_toward_the_batters_pull_side() {
+    let field = std();
+    let roles = positions(&field).unwrap();
+    let empty = Bases::new(3);
+    let third_side = field.bag(2).x.signum();
+    for (bats, toward) in [(Bats::Right, third_side), (Bats::Left, -third_side)] {
+        let spots = set_spots(&field, &empty, sit(0).facing(bats));
+        for (i, (set, park)) in spots.iter().zip(&field.fielder_positions).enumerate() {
+            if roles[i] == Position::Catcher {
+                assert_eq!(set, park, "the catcher stays behind the plate");
+                continue;
+            }
+            let moved = set.x - park.x;
+            assert!(moved * toward > 0.0, "{:?} shades {bats:?}'s way", roles[i]);
+            assert!(set.distance(*park) < 3.5, "a shade, not a shift");
+            assert!((set.length() - park.length()).abs() < 0.01, "same depth");
+        }
+    }
 }
 
 #[test]
@@ -119,6 +150,7 @@ fn late_and_close_the_infield_comes_in_for_the_run_on_third() {
     let late = Situation {
         outs: 1,
         late_and_close: true,
+        ..Default::default()
     };
     let mut third = Bases::new(3);
     third.set(2, true);
@@ -130,15 +162,9 @@ fn late_and_close_the_infield_comes_in_for_the_run_on_third() {
             "in front of the base line: {spot:?}"
         );
         // Early, or two out: normal depth.
-        assert_eq!(
-            set_spot(&field, mid, &third, sit(1)),
-            field.fielder_positions[mid]
-        );
+        assert_eq!(set_spot(&field, mid, &third, sit(1)), normal(&field, mid));
         let two_out = Situation { outs: 2, ..late };
-        assert_eq!(
-            set_spot(&field, mid, &third, two_out),
-            field.fielder_positions[mid]
-        );
+        assert_eq!(set_spot(&field, mid, &third, two_out), normal(&field, mid));
     }
     for corner in [at(Position::First), at(Position::Third)] {
         let spot = set_spot(&field, corner, &third, late);
@@ -150,6 +176,7 @@ fn late_and_close_the_infield_comes_in_for_the_run_on_third() {
     let bunt = Situation {
         outs: 0,
         late_and_close: true,
+        ..Default::default()
     };
     let third_base = at(Position::Third);
     assert!(

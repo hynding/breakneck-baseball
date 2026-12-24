@@ -4,6 +4,7 @@
 use bevy::math::{Vec2, Vec3};
 
 use crate::game::ScoreBoard;
+use crate::game::roster::Bats;
 use crate::game::variant::BattingTuning;
 
 use super::{
@@ -279,16 +280,17 @@ pub fn is_in_zone(crossing: Vec2) -> bool {
     crossing.x.abs() <= ZONE_HALF_WIDTH && crossing.y >= ZONE_LOW && crossing.y <= ZONE_HIGH
 }
 
-/// Inner edge of the batter's body window; he stands at x ≈ +0.7 (see
-/// `game::player`).
+/// Inner edge of the batter's body window; a right-handed batter stands at
+/// x ≈ +0.7 (see `game::player`), a lefty at x ≈ −0.7.
 const BATTER_X_MIN: f32 = 0.52;
 /// Above this the pitch sails over the batter's head.
 const BATTER_Y_MAX: f32 = 1.7;
 
 /// Does a plate-crossing point plunk the batter? Only meaningful on a take —
-/// swinging at the pitch negates a hit-by-pitch, as in the rulebook.
-pub fn hits_batter(crossing: Vec2) -> bool {
-    crossing.x >= BATTER_X_MIN && crossing.y > 0.0 && crossing.y <= BATTER_Y_MAX
+/// swinging at the pitch negates a hit-by-pitch, as in the rulebook. `bats`
+/// says which side of the plate he is standing on.
+pub fn hits_batter(crossing: Vec2, bats: Bats) -> bool {
+    crossing.x * bats.mirror() >= BATTER_X_MIN && crossing.y > 0.0 && crossing.y <= BATTER_Y_MAX
 }
 
 /// Awards first base after a hit-by-pitch: dead ball, forced runners only.

@@ -5,6 +5,7 @@
 
 use bevy::math::{Vec2, Vec3};
 
+use crate::game::roster::Bats;
 use crate::game::variant::FieldSpec;
 use crate::game::{ScoreBoard, Team};
 
@@ -26,13 +27,15 @@ pub enum Position {
     Pitcher,
 }
 
-/// What the defense sets up for besides the runners: the outs, and whether
-/// it is late and close — the seventh inning on (of nine) with the game
-/// tied or a run apart, when the run on third is the one that matters.
+/// What the defense sets up for besides the runners: the outs, whether it
+/// is late and close — the seventh inning on (of nine) with the game tied or
+/// a run apart, when the run on third is the one that matters — and which
+/// side the batter hits from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Situation {
     pub outs: u32,
     pub late_and_close: bool,
+    pub bats: Bats,
 }
 
 impl Situation {
@@ -45,7 +48,13 @@ impl Situation {
         Self {
             outs: score.outs,
             late_and_close: score.inning + 2 >= innings.max(1) && fielding.abs_diff(batting) <= 1,
+            bats: Bats::Right,
         }
+    }
+
+    /// The same situation with `bats` at the plate.
+    pub fn facing(self, bats: Bats) -> Self {
+        Self { bats, ..self }
     }
 }
 
@@ -63,6 +72,24 @@ const HOLD_STEP_M: f32 = 0.7;
 const INFIELD_IN_DEPTH: f32 = 0.8;
 /// Corners in (first and third basemen), toward the plate.
 const CORNERS_IN_M: f32 = 4.0;
+/// How far every fielder but the catcher shades toward the batter's pull
+/// side, as an angle about the plate. The CPU's batted balls average 2.1°
+/// to the pull side of straight away (measured over 641 fair balls in the
+/// realism sim), so the defense leans by that much: ~1 m for an infielder,
+/// ~3 m for an outfielder.
+const PULL_SHADE_DEG: f32 = 2.0;
+
+/// `spot` turned about the plate by `deg` toward +X (negative toward −X).
+fn turned(spot: Vec3, deg: f32) -> Vec3 {
+    let (s, c) = deg.to_radians().sin_cos();
+    Vec3::new(spot.x * c + spot.z * s, spot.y, spot.z * c - spot.x * s)
+}
+
+/// The world-X sign of the batter's pull side: the third-base side for a
+/// right-handed hitter, the first-base side for a lefty.
+pub fn pull_side(field: &FieldSpec, bats: Bats) -> f32 {
+    field.bag(2).x.signum() * bats.mirror()
+}
 
 /// Each fielder's position, by index into `field.fielder_positions`, or
 /// `None` when the spots aren't a regular nine-man defense (three bases, a
@@ -121,7 +148,8 @@ pub fn fielder_at(roles: &[Position], pos: Position) -> Option<usize> {
 }
 
 /// Where fielder `index` sets up before the pitch, for the runners on and
-/// the situation:
+/// the situation. Everyone but the catcher shades a touch toward the
+/// batter's pull side ([`PULL_SHADE_DEG`]); then:
 ///
 /// - the first baseman holds a runner on first when second is open;
 /// - late and close with a runner on third and fewer than two out, the
@@ -140,6 +168,10 @@ pub fn set_spot(field: &FieldSpec, index: usize, bases: &Bases, sit: Situation) 
         .unwrap_or(Vec3::ZERO);
     let Some(roles) = positions(field) else {
         return spot;
+    };
+    let spot = match roles.get(index) {
+        Some(Position::Catcher) | None => spot,
+        Some(_) => turned(spot, PULL_SHADE_DEG * pull_side(field, sit.bats)),
     };
     let on = |b: usize| bases.is_occupied(b);
     let infield_in = sit.late_and_close && on(2) && sit.outs < 2;
@@ -232,13 +264,15 @@ pub fn cutoff_spot(field: &FieldSpec, ball: Vec3) -> Vec3 {
 const CUTOFF_OUT_M: f32 = 25.0;
 
 /// Who takes a throw from the battery to `base`: the first baseman on a
-/// pickoff at first, the shortstop on a pickoff at second, the second
-/// baseman on a steal of second (the shortstop holds his ground against a
-/// right-handed pull hitter, and every batter here hits right-handed), the
-/// third baseman at third.
-pub fn duel_cover(base: usize, steal: bool) -> Option<Position> {
+/// pickoff at first, the shortstop on a pickoff at second, the third
+/// baseman at third. On a steal of second the middle infielder away from
+/// the batter's pull side covers, so the one in the hitter's path holds his
+/// ground: the second baseman against a right-handed batter, the shortstop
+/// against a lefty (per docs/BASEBALL.md, "Batting side").
+pub fn duel_cover(base: usize, steal: bool, bats: Bats) -> Option<Position> {
     match base {
         0 => Some(Position::First),
+        1 if steal && bats.is_left() => Some(Position::Short),
         1 if steal => Some(Position::Second),
         1 => Some(Position::Short),
         2 => Some(Position::Third),
