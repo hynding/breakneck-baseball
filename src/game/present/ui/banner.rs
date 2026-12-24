@@ -247,16 +247,17 @@ pub(super) fn spawn_duel_panels(commands: &mut Commands, theme: &Theme) {
 /// (playtest 2026-08-20, TODO 2) — stale glyphs/chrome kept rendering after
 /// the mutation. The roots spawn visible, so the alpha-0-at-first-extract
 /// cull never applies to them.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn update_duel_panels(
     (play, intro): (Res<Play>, Res<crate::game::intro::Intro>),
     score: Res<ScoreBoard>,
     order: Res<BattingOrder>,
     rosters: Res<Rosters>,
     theme: Res<Theme>,
-    (controllers, mirror): (
+    (controllers, mirror, on_mound): (
         Option<Res<crate::game::input::Controllers>>,
         Option<Res<crate::game::input::AimMirror>>,
+        Option<Res<crate::game::roster::OnMound>>,
     ),
     mut panels: Query<(&mut BackgroundColor, &mut BorderColor, &mut Visibility), With<DuelPanel>>,
     mut lines: Query<(&DuelLine, &mut Text, &mut TextColor)>,
@@ -298,8 +299,11 @@ pub(super) fn update_duel_panels(
     });
     // Behind the pitcher the device's left/right is mirrored so *location*
     // stays screen-relative (`AimMirror`); the pitch each side throws swaps
-    // with it, and the legend must say what the key really throws.
-    let mirrored = mirror.is_some_and(|m| m.0);
+    // with it, and the legend must say what the key really throws. The
+    // pitcher's arm swaps them too: each pitch is called toward its own
+    // break (`PitchKind::called`).
+    let arm = on_mound.map_or(crate::game::rules::AUTHORED_ARM, |m| m.0);
+    let mirrored = mirror.is_some_and(|m| m.0) != (crate::game::rules::arm_mirror(arm) < 0.0);
     let (left_pitch, right_pitch) = if mirrored {
         ("SINKER", "SLIDER")
     } else {

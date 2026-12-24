@@ -200,9 +200,19 @@ fn render_identity_tab(ui: &mut egui::Ui, def: &mut PlayerDef) -> bool {
         use crate::game::roster::Bats;
         changed |= radio_grid(
             ui,
-            &[Bats::Right, Bats::Left],
-            &["Right", "Left"],
+            &[Bats::Right, Bats::Left, Bats::Switch],
+            &["Right", "Left", "Switch"],
             &mut def.bats,
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label("Throws");
+        use crate::game::roster::Throws;
+        changed |= radio_grid(
+            ui,
+            &[Throws::Right, Throws::Left],
+            &["Right", "Left"],
+            &mut def.throws,
         );
     });
     changed

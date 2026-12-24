@@ -48,6 +48,7 @@ mod gltf_rig;
 mod home_run_moment;
 mod identity;
 mod intro;
+mod left_handers;
 mod manager_calls;
 mod matrix;
 mod menu_cursor;

@@ -202,6 +202,13 @@ pub struct PlayerDef {
     /// Batting side; left out is right-handed.
     #[serde(default, skip_serializing_if = "is_right")]
     pub bats: crate::game::roster::Bats,
+    /// Throwing arm; left out is right-handed.
+    #[serde(default, skip_serializing_if = "throws_right")]
+    pub throws: crate::game::roster::Throws,
+}
+
+fn throws_right(t: &crate::game::roster::Throws) -> bool {
+    *t == crate::game::roster::Throws::Right
 }
 
 fn is_right(b: &crate::game::roster::Bats) -> bool {

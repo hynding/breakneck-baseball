@@ -4,7 +4,7 @@
 use bevy::math::{Vec2, Vec3};
 
 use crate::game::ScoreBoard;
-use crate::game::roster::Bats;
+use crate::game::roster::{Bats, Throws};
 use crate::game::variant::BattingTuning;
 
 use super::{
@@ -21,10 +21,25 @@ pub enum PitchKind {
     Fastball,
     Curveball,
     Changeup,
-    /// Hard breaking ball that sweeps toward the batter's side (+X).
+    /// Hard breaking ball that sweeps to the pitcher's glove side (+X for
+    /// the left-hander the numbers are authored for, [`AUTHORED_ARM`]).
     Slider,
-    /// Two-seamer that dives and runs away from the batter (−X).
+    /// Two-seamer that dives and runs to the pitcher's arm side (−X for the
+    /// authored left-hander).
     Sinker,
+}
+
+/// The arm every number in the arsenal is authored for: the spins, the
+/// stick directions that call each pitch, the CPU's locations. The old
+/// arsenal (slider sweeping toward +X, sinker running to −X) is a
+/// left-hander's: a lefty's glove side is +X. A right-hander throws the
+/// exact mirror image (per docs/BASEBALL.md, "Pitching hand").
+pub const AUTHORED_ARM: Throws = Throws::Left;
+
+/// `1.0` for the [`AUTHORED_ARM`], `-1.0` for the other: multiply an
+/// authored x (aim, spin sweep) by it to get this pitcher's.
+pub fn arm_mirror(throws: Throws) -> f32 {
+    if throws == AUTHORED_ARM { 1.0 } else { -1.0 }
 }
 
 impl PitchKind {
@@ -55,6 +70,29 @@ impl PitchKind {
         }
     }
 
+    /// This pitch's spin off `throws`'s arm: the authored spin, mirrored
+    /// for the other hand (an axial vector across the x = 0 plane keeps its
+    /// x and flips y and z), so the sweep and run go the other way.
+    pub fn spin_for(self, throws: Throws) -> Vec3 {
+        let s = self.spin();
+        let m = arm_mirror(throws);
+        Vec3::new(s.x, s.y * m, s.z * m)
+    }
+
+    /// The pitch a held aim calls for a pitcher throwing `throws`: the
+    /// authored directions ([`Self::from_aim`]), mirrored for the other arm,
+    /// so the slider is always the pitch aimed toward its own break.
+    pub fn called(aim: Vec2, throws: Throws) -> PitchKind {
+        PitchKind::from_aim(Vec2::new(aim.x * arm_mirror(throws), aim.y))
+    }
+
+    /// [`Self::canonical_aim`] for a pitcher throwing `throws`.
+    pub fn canonical_aim_for(self, throws: Throws) -> Vec2 {
+        let a = self.canonical_aim();
+        Vec2::new(a.x * arm_mirror(throws), a.y)
+    }
+
+    /// The authored (left-handed, [`AUTHORED_ARM`]) spin.
     pub fn spin(self) -> Vec3 {
         match self {
             PitchKind::Fastball => Vec3::new(20.0, 0.0, 0.0),
@@ -145,9 +183,9 @@ pub const KEY_FASTBALL_Y: f32 = 0.12;
 /// A stick's aim is both at once ([`PitchKind::from_aim`]). A key's (or a
 /// touch stick's) aim only *calls* the pitch; the location is the measured
 /// one for that pitch ([`key_pitch_aim`], [`KEY_FASTBALL_Y`]).
-pub fn key_pitch(aim: Vec2, digital: bool) -> (Vec2, PitchKind) {
+pub fn key_pitch(aim: Vec2, digital: bool, throws: Throws) -> (Vec2, PitchKind) {
     let called = key_pitch_aim(aim, digital);
-    let kind = PitchKind::from_aim(called);
+    let kind = PitchKind::called(called, throws);
     let at = if digital && kind == PitchKind::Fastball {
         Vec2::new(called.x, KEY_FASTBALL_Y)
     } else {

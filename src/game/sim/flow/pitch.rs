@@ -169,6 +169,7 @@ pub(super) fn pre_pitch(
     pitcher_q: Query<Entity, With<Pitcher>>,
     mut commands: Commands,
     mut order: ResMut<BattingOrder>,
+    on_mound: Res<crate::game::roster::OnMound>,
 ) {
     if play.phase != Phase::PrePitch {
         return;
@@ -267,7 +268,8 @@ pub(super) fn pre_pitch(
         // thrown the moment the window closes — never swallowed.
         if intent.action {
             play.duel.pitch_queued = true;
-            play.duel.queued_aim = Some(rules::key_pitch(intent.aim, intent.digital_aim));
+            play.duel.queued_aim =
+                Some(rules::key_pitch(intent.aim, intent.digital_aim, on_mound.0));
         }
         return;
     }
@@ -281,7 +283,7 @@ pub(super) fn pre_pitch(
         play.duel.pitch_queued = false;
         // An aim still held wins (he is adjusting); otherwise the pitch is
         // the one called when the queued press went down.
-        let held = rules::key_pitch(intent.aim, intent.digital_aim);
+        let held = rules::key_pitch(intent.aim, intent.digital_aim, on_mound.0);
         let queued = play.duel.queued_aim.take();
         let pitch = if intent.aim != Vec2::ZERO || intent.action {
             held
@@ -422,7 +424,8 @@ pub(super) fn wind_up(
         // bullpen"). The wander is keyed off the pitch count — the same
         // pitch from the same arm wanders the same way.
         let team = score.fielding_team();
-        let number = rosters.team(team).card(0).number;
+        let arm = rosters.team(team).card(0);
+        let (number, throws) = (arm.number, arm.throws);
         let tired = fatigue.tiredness(team, number);
         fatigue.record_pitch(team, number);
         let speed = crate::game::fatigue::velocity_scale(tired);
@@ -439,7 +442,7 @@ pub(super) fn wind_up(
                 field.pitch_distance,
                 rules.pace.pitch_speed_scale * speed,
             ),
-            spin: kind.spin(),
+            spin: kind.spin_for(throws),
         });
         play.pitch.kind = Some(kind);
         play.pitch.speed_fade = 1.0 - speed;

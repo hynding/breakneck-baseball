@@ -167,6 +167,9 @@ impl Plugin for PlayerPlugin {
             // After every Update system that assigns rig materials (team
             // recolours, skin tones, gear), so the mirrored batter's copies
             // win the frame.
-            .add_systems(PostUpdate, mirror::mirror_batter);
+            .add_systems(
+                PostUpdate,
+                (mirror::mirror_pitcher, mirror::mirror_batter).chain(),
+            );
     }
 }

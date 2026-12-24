@@ -18,6 +18,7 @@ fn back_texture_draws_name_and_number_pixels() {
         appearance: Default::default(),
         ratings: Default::default(),
         bats: Default::default(),
+        throws: Default::default(),
     };
     let image = build_texture(&card, JerseyFace::Back, [255, 255, 255, 255]);
     let data = image.data.expect("cpu image data");
@@ -37,6 +38,7 @@ fn number_texture_scales_single_digits_up() {
         appearance: Default::default(),
         ratings: Default::default(),
         bats: Default::default(),
+        throws: Default::default(),
     };
     let one = build_texture(&card, JerseyFace::Number, [255, 255, 255, 255]);
     let lit = one
