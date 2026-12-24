@@ -68,7 +68,13 @@ fn fielders_are_set_before_every_delivery() {
             let spots = breakneck_baseball::game::rules::set_spots(
                 world.resource::<FieldSpec>(),
                 world.resource::<breakneck_baseball::game::rules::Bases>(),
-                world.resource::<ScoreBoard>().outs,
+                breakneck_baseball::game::rules::Situation::of(
+                    world.resource::<ScoreBoard>(),
+                    world
+                        .resource::<breakneck_baseball::game::variant::Ruleset>()
+                        .counts
+                        .innings,
+                ),
             );
             let mut q = world.query::<(
                 &Fielder,

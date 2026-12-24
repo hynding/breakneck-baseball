@@ -304,7 +304,10 @@ fn build_snapshot(
         .active
         .covers()
         .iter()
-        .filter_map(|&(base, entity)| Some((base, index_of(entity)?)))
+        // The only cover man who isn't a `Fielder` is the pitcher (covering
+        // first when the first baseman fields): he gets an index no fielder
+        // has, so the bag still counts as covered.
+        .map(|&(base, entity)| (base, index_of(entity).unwrap_or(usize::MAX)))
         .collect();
 
     let ball = rigs.ball.single().ok();
@@ -354,7 +357,11 @@ fn build_snapshot(
                 move_target: intent.target,
             })
             .collect(),
-        fielder_spots: crate::game::rules::set_spots(&facts.field, &facts.bases, facts.score.outs),
+        fielder_spots: crate::game::rules::set_spots(
+            &facts.field,
+            &facts.bases,
+            crate::game::rules::Situation::of(&facts.score, facts.ruleset.counts.innings),
+        ),
         base_positions: facts.field.base_positions.clone(),
         runners: rigs
             .runners

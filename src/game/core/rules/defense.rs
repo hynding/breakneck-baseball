@@ -6,6 +6,7 @@
 use bevy::math::{Vec2, Vec3};
 
 use crate::game::variant::FieldSpec;
+use crate::game::{ScoreBoard, Team};
 
 use super::Bases;
 
@@ -20,6 +21,32 @@ pub enum Position {
     Short,
     Third,
     Outfield,
+    /// Never read off the spots (the pitcher stands on the rubber): only
+    /// named as the man who covers first when the first baseman fields.
+    Pitcher,
+}
+
+/// What the defense sets up for besides the runners: the outs, and whether
+/// it is late and close — the seventh inning on (of nine) with the game
+/// tied or a run apart, when the run on third is the one that matters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Situation {
+    pub outs: u32,
+    pub late_and_close: bool,
+}
+
+impl Situation {
+    /// The situation on `score` in a game of `innings` regulation innings.
+    pub fn of(score: &ScoreBoard, innings: u32) -> Self {
+        let (fielding, batting) = match score.fielding_team() {
+            Team::Home => (score.home_runs, score.away_runs),
+            Team::Away => (score.away_runs, score.home_runs),
+        };
+        Self {
+            outs: score.outs,
+            late_and_close: score.inning + 2 >= innings.max(1) && fielding.abs_diff(batting) <= 1,
+        }
+    }
 }
 
 /// How far beyond the bag at second a fielder still counts as an
@@ -31,6 +58,11 @@ const DOUBLE_PLAY_CHEAT_M: f32 = 3.0;
 /// Where the first baseman holds a runner: on the bag, a step toward the
 /// mound off its home-plate side.
 const HOLD_STEP_M: f32 = 0.7;
+/// Infield in: the middle infielders come in to this fraction of the bag at
+/// second's distance from the plate, in front of the base line.
+const INFIELD_IN_DEPTH: f32 = 0.8;
+/// Corners in (first and third basemen), toward the plate.
+const CORNERS_IN_M: f32 = 4.0;
 
 /// Each fielder's position, by index into `field.fielder_positions`, or
 /// `None` when the spots aren't a regular nine-man defense (three bases, a
@@ -89,11 +121,18 @@ pub fn fielder_at(roles: &[Position], pos: Position) -> Option<usize> {
 }
 
 /// Where fielder `index` sets up before the pitch, for the runners on and
-/// the outs: the first baseman holds a runner on first when second is open;
-/// with a force at second and fewer than two out, the middle infielders
-/// play at double-play depth. Everyone else, and every park without
-/// positions, stands at his spot.
-pub fn set_spot(field: &FieldSpec, index: usize, bases: &Bases, outs: u32) -> Vec3 {
+/// the situation:
+///
+/// - the first baseman holds a runner on first when second is open;
+/// - late and close with a runner on third and fewer than two out, the
+///   infield plays in to cut the run off at the plate;
+/// - late and close with nobody out, a runner on first or second and third
+///   open, the corners come in for the bunt;
+/// - otherwise, with a force at second and fewer than two out, the middle
+///   infielders play at double-play depth.
+///
+/// Everyone else, and every park without positions, stands at his spot.
+pub fn set_spot(field: &FieldSpec, index: usize, bases: &Bases, sit: Situation) -> Vec3 {
     let spot = field
         .fielder_positions
         .get(index)
@@ -102,14 +141,23 @@ pub fn set_spot(field: &FieldSpec, index: usize, bases: &Bases, outs: u32) -> Ve
     let Some(roles) = positions(field) else {
         return spot;
     };
-    let on_first = bases.is_occupied(0);
+    let on = |b: usize| bases.is_occupied(b);
+    let infield_in = sit.late_and_close && on(2) && sit.outs < 2;
+    let bunt = sit.late_and_close && sit.outs == 0 && (on(0) || on(1)) && !on(2);
+    let corners_in = infield_in || bunt;
+    let toward_plate = |by: f32| spot - flat(spot).normalize_or_zero() * by;
     match roles.get(index) {
-        Some(Position::First) if on_first && !bases.is_occupied(1) => {
+        Some(Position::First) if on(0) && !on(1) => {
             let bag = field.bag(0);
             let mound = Vec3::new(0.0, 0.0, field.pitch_distance);
             bag + flat(mound - bag).normalize_or_zero() * HOLD_STEP_M
         }
-        Some(Position::Second | Position::Short) if on_first && outs < 2 => {
+        Some(Position::First | Position::Third) if corners_in => toward_plate(CORNERS_IN_M),
+        Some(Position::Second | Position::Short) if infield_in => {
+            let depth = flat(field.bag(1)).length() * INFIELD_IN_DEPTH;
+            flat(spot).normalize_or_zero() * depth
+        }
+        Some(Position::Second | Position::Short) if on(0) && sit.outs < 2 => {
             let to_bag = flat(field.bag(1) - spot);
             spot + to_bag.normalize_or_zero() * DOUBLE_PLAY_CHEAT_M.min(to_bag.length())
         }
@@ -118,9 +166,9 @@ pub fn set_spot(field: &FieldSpec, index: usize, bases: &Bases, outs: u32) -> Ve
 }
 
 /// Every fielder's [`set_spot`], in index order.
-pub fn set_spots(field: &FieldSpec, bases: &Bases, outs: u32) -> Vec<Vec3> {
+pub fn set_spots(field: &FieldSpec, bases: &Bases, sit: Situation) -> Vec<Vec3> {
     (0..field.fielder_positions.len())
-        .map(|i| set_spot(field, i, bases, outs))
+        .map(|i| set_spot(field, i, bases, sit))
         .collect()
 }
 
@@ -130,9 +178,9 @@ pub fn set_spots(field: &FieldSpec, bases: &Bases, outs: u32) -> Vec<Vec3> {
 /// third, the catcher home. Second goes to the middle infielder away from
 /// the ball (the second baseman on a ball to the left side, the shortstop
 /// on one to the right), since the other one fields it or goes out as the
-/// cutoff man. When the man whose bag it is plays the ball, the second
-/// baseman takes first and the shortstop third. `None` leaves the bag to
-/// the nearest free man.
+/// cutoff man. When the man whose bag it is plays the ball, the pitcher
+/// takes first and the shortstop third. `None` leaves the bag to the
+/// nearest free man.
 pub fn cover_for(
     field: &FieldSpec,
     base: usize,
@@ -152,7 +200,7 @@ pub fn cover_for(
         return Some(duty);
     }
     match duty {
-        Position::First => Some(Position::Second),
+        Position::First => Some(Position::Pitcher),
         Position::Third => Some(Position::Short),
         Position::Second => Some(Position::Short),
         Position::Short => Some(Position::Second),

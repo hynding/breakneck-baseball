@@ -255,7 +255,8 @@ pub struct CoachSnapshot {
     /// Index into `fielders` of the assigned chaser, while one is chasing.
     pub chaser: Option<usize>,
     /// The fielding assignment: (base index, fielder index); base ==
-    /// `base_positions.len()` means home plate.
+    /// `base_positions.len()` means home plate. The pitcher covering first
+    /// shows as fielder index `usize::MAX`.
     pub covers: Vec<(usize, usize)>,
     /// Game time a fielder gathered the ball and began holding it.
     pub holding_since: Option<f32>,
