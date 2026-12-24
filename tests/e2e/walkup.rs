@@ -144,12 +144,13 @@ fn strike_out(app: &mut App) {
             .translation
             .x
     };
+    // |x|: a left-hander walks off the first-base side of his box, mirrored.
     let walked = run_until(app, MAX_FRAMES, |app| {
-        phase(app) != Phase::Result || batter_x(app) > BATTER_STAND_X + 0.5
+        phase(app) != Phase::Result || batter_x(app).abs() > BATTER_STAND_X + 0.5
     });
     assert!(walked.is_some());
     assert!(
-        batter_x(app) > BATTER_STAND_X + 0.5,
+        batter_x(app).abs() > BATTER_STAND_X + 0.5,
         "the struck-out batter should walk off during the pause (x = {})",
         batter_x(app)
     );
@@ -205,7 +206,8 @@ fn strike_out(app: &mut App) {
     app.update();
     let x = batter_x(app);
     assert!(
-        (x - BATTER_STAND_X).abs() < 0.05,
+        // (|x|: a left-handed batter stands in the other box.)
+        (x.abs() - BATTER_STAND_X).abs() < 0.05,
         "the batter must be back in the box, x = {x}"
     );
 }

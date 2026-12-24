@@ -1326,18 +1326,25 @@ fn set_for_situation(
         return;
     }
     for (fielder, tf, mut intent) in &mut fielders {
-        if intent.target.is_some() {
-            continue;
-        }
         let spot = rules::set_spot(
             &field,
             fielder.index,
             &bases,
             rules::Situation::of(&score, ruleset.counts.innings).facing(at_bat.0),
         );
+        // A man still jogging back to where he stood for the last batter
+        // re-aims at this one's spot (a lefty moves the shade across).
+        if intent
+            .target
+            .is_some_and(|t| Vec2::new(t.x - spot.x, t.z - spot.z).length() <= 0.3)
+        {
+            continue;
+        }
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 {
             send_to_spot(&mut intent, away, spot, &ruleset);
+        } else if intent.target.is_some() {
+            intent.target = None;
         }
     }
 }

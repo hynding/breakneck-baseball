@@ -115,13 +115,18 @@ impl Coach {
                 }
                 RunnerBreak::TagUp => {
                     // No runner leaves early on a tag-up while the fly is
-                    // still airborne.
+                    // still airborne. He may be caught at contact as far
+                    // out as the biggest lead he can show there (a built-up
+                    // duel lead plus the secondary), on his way back.
                     let airborne = s
                         .ball
                         .as_ref()
                         .is_some_and(|b| b.predicted_landing.is_some());
+                    let to_home = s.base_positions.len().saturating_sub(*base);
+                    let widest_lead =
+                        rules::shown_lead_m(to_home, *base == 0, true, rules::LEAD_MAX_M, true);
                     if airborne
-                        && off_bag > self.tol.tagup_leave_dist_m
+                        && off_bag > widest_lead + self.tol.tagup_leave_dist_m
                         && !self.play.tagup_flagged.contains(base)
                     {
                         self.play.tagup_flagged.push(*base);
