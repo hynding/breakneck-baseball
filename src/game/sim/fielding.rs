@@ -333,8 +333,9 @@ fn pitcher_reacts(
     play: Res<Play>,
     field: Res<FieldSpec>,
     ruleset: Res<Ruleset>,
+    active: Res<ActivePlay>,
     mut rubber: Local<Option<Vec3>>,
-    mut pitchers: Query<(&Transform, &mut MoveIntent), (With<Pitcher>, Without<Fielder>)>,
+    mut pitchers: Query<(Entity, &Transform, &mut MoveIntent), (With<Pitcher>, Without<Fielder>)>,
 ) {
     let hit = events.read().last().map(|ev| {
         (
@@ -345,9 +346,12 @@ fn pitcher_reacts(
     if !field.zones.is_empty() {
         return;
     }
-    for (tf, mut intent) in &mut pitchers {
+    for (entity, tf, mut intent) in &mut pitchers {
         if let Some((landing, grounder)) = hit {
             let home = *rubber.get_or_insert(tf.translation);
+            if active.cover.iter().any(|(_, e)| *e == entity) {
+                continue; // covering first: `assign_on_contact` sent him
+            }
             intent.target = Some(pitcher_break(&field, home, landing, grounder));
             intent.speed = ruleset.pace.fielder_speed;
         } else if play.phase != Phase::InPlay
@@ -364,7 +368,7 @@ fn pitcher_reacts(
 /// speed included — not just whoever is nearest), each base gets covered by
 /// the nearest free fielder, and the best remaining fielder backs up the
 /// landing spot from deeper.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn assign_on_contact(
     mut events: MessageReader<BallInPlayEvent>,
     field: Res<FieldSpec>,
@@ -374,6 +378,7 @@ fn assign_on_contact(
     knocked: Query<&crate::game::traffic::Knocked>,
     catchers: Query<(), With<CatcherRole>>,
     indices: Query<&Fielder>,
+    mut pitchers: Query<(Entity, &mut MoveIntent), (With<Pitcher>, Without<Fielder>)>,
     bases: Res<rules::Bases>,
     time: Res<Time>,
     mut active: ResMut<ActivePlay>,
@@ -457,8 +462,19 @@ fn assign_on_contact(
             }
             // A bag inside the fenced yard is covered from the fence.
             let spot = cover_spot(&field, base);
-            let duty = rules::cover_for(&field, base, target, busy)
-                .and_then(|pos| free.iter().position(|(e, _)| role_of(*e) == Some(pos)));
+            let duty_pos = rules::cover_for(&field, base, target, busy);
+            // The first baseman is playing the ball: the pitcher, who broke
+            // toward first on the swing, takes the bag.
+            if duty_pos == Some(rules::Position::Pitcher)
+                && let Some((pitcher, mut intent)) = pitchers.iter_mut().next()
+            {
+                intent.target = Some(spot);
+                intent.speed = pace.fielder_speed;
+                active.cover.push((base, pitcher));
+                continue;
+            }
+            let duty =
+                duty_pos.and_then(|pos| free.iter().position(|(e, _)| role_of(*e) == Some(pos)));
             let Some(i) = duty.or_else(|| {
                 free.iter()
                     .enumerate()
@@ -548,8 +564,13 @@ fn assign_on_contact(
 
 /// Query alias for reading fielder positions while the ball query is also
 /// live (keeps clippy's type-complexity check happy).
-type FielderSpots<'w, 's> =
-    Query<'w, 's, (Entity, &'static Transform), (With<Fielder>, Without<Baseball>)>;
+/// The pitcher is in it: he takes the throw at first when he covers.
+type FielderSpots<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Transform),
+    (Or<(With<Fielder>, With<Pitcher>)>, Without<Baseball>),
+>;
 
 /// Runs the live chase: while the ball is airborne the chaser re-plans its
 /// intercept from the ball's actual state each frame and gloves it if it
@@ -1092,7 +1113,12 @@ fn return_to_spots(
     held.extend(active.possessor);
     active.cover.clear();
     for (entity, fielder, tf, mut intent) in &mut fielders {
-        let spot = &rules::set_spot(&field, fielder.index, &bases, score.outs);
+        let spot = &rules::set_spot(
+            &field,
+            fielder.index,
+            &bases,
+            rules::Situation::of(&score, ruleset.counts.innings),
+        );
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 && held.contains(&entity) {
             // On the bag, or holding the ball: stay put for a beat. A man
@@ -1147,7 +1173,12 @@ fn release_bag_men(
         let Ok((fielder, tf, mut intent)) = fielders.get_mut(entity) else {
             continue;
         };
-        let spot = rules::set_spot(&field, fielder.index, &bases, score.outs);
+        let spot = rules::set_spot(
+            &field,
+            fielder.index,
+            &bases,
+            rules::Situation::of(&score, ruleset.counts.innings),
+        );
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 {
             send_to_spot(&mut intent, away, spot, &ruleset);
@@ -1188,7 +1219,12 @@ fn cover_duel_throw(
         if let Some((_, _, entity)) = cover.take()
             && let Ok((_, fielder, _, mut intent, _)) = fielders.get_mut(entity)
         {
-            intent.target = Some(rules::set_spot(&field, fielder.index, &bases, score.outs));
+            intent.target = Some(rules::set_spot(
+                &field,
+                fielder.index,
+                &bases,
+                rules::Situation::of(&score, ruleset.counts.innings),
+            ));
             intent.speed = RETURN_SPEED;
         }
         *gloved = false;
@@ -1256,7 +1292,12 @@ fn cover_duel_throw(
                 .insert(Playing::new(AnimClip::GloveUp));
         }
         // The tag is down — jog back while the call plays out.
-        intent.target = Some(rules::set_spot(&field, fielder.index, &bases, score.outs));
+        intent.target = Some(rules::set_spot(
+            &field,
+            fielder.index,
+            &bases,
+            rules::Situation::of(&score, ruleset.counts.innings),
+        ));
         intent.speed = RETURN_SPEED;
         return;
     }
@@ -1284,7 +1325,12 @@ fn set_for_situation(
         if intent.target.is_some() {
             continue;
         }
-        let spot = rules::set_spot(&field, fielder.index, &bases, score.outs);
+        let spot = rules::set_spot(
+            &field,
+            fielder.index,
+            &bases,
+            rules::Situation::of(&score, ruleset.counts.innings),
+        );
         let away = Vec2::new(tf.translation.x - spot.x, tf.translation.z - spot.z).length();
         if away > 0.3 {
             send_to_spot(&mut intent, away, spot, &ruleset);

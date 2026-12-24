@@ -329,20 +329,27 @@ Every bag has its man, by position, not by whoever happens to be nearest:
 - **Third baseman, catcher.** Third and home.
 - **Double-play depth.** With a force at second and fewer than two out, the
   middle infielders cheat a couple of steps toward the bag and in, so they
-  get there in time to turn two.
+  get there in time to turn two (Wikipedia, *Baseball positioning*).
+- **Infield in, corners in.** With a runner on third and fewer than two
+  out, late and close (the comparison Sports Info Solutions uses: seventh
+  inning or later, tied or a one-run game), the infield is drawn in to cut
+  the run off at the plate. The corners also come in when a bunt is
+  likely (Wikipedia, *Baseball positioning*).
 
 What the game does (`rules::positions`, `rules::set_spot`,
 `rules::cover_for`, `rules::cutoff_for`, `rules::duel_cover`): it reads each
 fielder's position off the park's spots, holds the runner on at first,
-sets the middle at double-play depth (3 m toward the bag), sends each bag's
+sets the middle at double-play depth (3 m toward the bag), draws the
+infield in late and close with a runner on third (middle infielders at
+80% of second's distance, corners 4 m in) and brings the corners in for a
+bunt late and close with nobody out and a runner on first or second,
+sends each bag's
 man to it on a ball in play, sends the cutoff man out on the line to
 second (half way, at most 25 m past the bag), and gives a throw from the
 battery to the man whose bag it is. Every batter hits right-handed, so the
-second baseman takes a steal of second. Two simplifications: when the
-first baseman fields the ball, the second baseman covers first (the
-pitcher breaks toward the bag but doesn't take throws yet), and parks
-whose spots don't read as a nine-man defense (the yard) keep the
-nearest-man rule.
+second baseman takes a steal of second. When the first baseman fields
+the ball, the pitcher covers first and takes the throw. Parks whose spots
+don't read as a nine-man defense (the yard) keep the nearest-man rule.
 
 ## Who takes the ball (coaching conventions)
 
@@ -674,6 +681,8 @@ CLAUDE.md's architecture notes for how each maps.
 ## Sources
 
 - [Wikipedia — Center fielder](https://en.wikipedia.org/wiki/Center_fielder) (fly-ball priority)
+- [Wikipedia — Baseball positioning](https://en.wikipedia.org/wiki/Baseball_positioning) (double-play depth, corners in)
+- [Sports Info Solutions — The effectiveness of infield-in defense](https://www.sportsinfosolutions.com/2019/05/03/the-effectiveness-of-infield-in-defense/)
 - [Wikipedia — Covering a base](https://en.wikipedia.org/wiki/Covering_a_base)
 - [Mason (UNC) — Second base](https://mason.web.unc.edu/2018/10/second-base/) (2B cutoff on balls to right and centre)
 - [The Ole Ball Game — Who covers second base on a steal](https://theoleballgame.com/who-covers-second-base-on-a-steal-from-first.html)
