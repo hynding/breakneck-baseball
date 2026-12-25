@@ -20,6 +20,7 @@ fn snap(time: f32, phase: CoachPhase) -> CoachSnapshot {
         chaser_steered: false,
         covers: Vec::new(),
         holding_since: None,
+        holder_steered: false,
         fielders: Vec::new(),
         fielder_spots: Vec::new(),
         base_positions: vec![

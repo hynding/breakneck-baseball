@@ -10,6 +10,9 @@
 //!   button (the manager's call) hands the ball to a team mate.
 //! - **Auto fielding:** nobody is under human control and the stick steers
 //!   nobody.
+//! - **Playing the ball by hand:** a dive reaches a ball going by, a manual
+//!   holder keeps it until he throws (hard, or wild when held too long),
+//!   steps on the bag for the force, or hits the cutoff man.
 //! - **Base running:** the running-game button sends the lead runner (with a
 //!   banner), Manual holds him by default, and Auto ignores the buttons.
 
@@ -18,14 +21,15 @@ use crate::common;
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::Velocity;
 
-use breakneck_baseball::game::animation::MoveIntent;
+use breakneck_baseball::game::animation::{AnimClip, MoveIntent, Playing};
 use breakneck_baseball::game::ball::Baseball;
 use breakneck_baseball::game::fielding::ControlledFielder;
-use breakneck_baseball::game::flow::{Phase, Play, PlayBanner, bat_arrival_z};
-use breakneck_baseball::game::input::Intents;
+use breakneck_baseball::game::flow::{LiveBallEvent, Phase, Play, PlayBanner, bat_arrival_z};
+use breakneck_baseball::game::input::{Intents, TeamIntent};
 use breakneck_baseball::game::player::Fielder;
-use breakneck_baseball::game::rules::RunnerCall;
+use breakneck_baseball::game::rules::{Outcome, RunnerCall};
 use breakneck_baseball::game::settings::{FieldingControl, RunningControl, Settings};
+use breakneck_baseball::game::variant::VariantId;
 use breakneck_baseball::game::{GameState, ScoreBoard};
 
 use common::{DriveGame, headless_app, run_until, start_game};
@@ -41,11 +45,30 @@ struct Thumbs {
     steer: Vec2,
     /// Offense: press the running-game button on this live-ball frame.
     send_at: Option<u32>,
+    /// Defense: exactly this for one live-ball frame.
+    once: Option<TeamIntent>,
+    /// Defense: exactly this until it is taken away.
+    held: Option<TeamIntent>,
 }
 
 /// Live-ball frames seen this play.
 #[derive(Resource, Default)]
 struct LiveFrames(u32);
+
+/// Every throw the defense made.
+#[derive(Resource, Default)]
+struct Throws(Vec<(usize, f32, bool)>);
+
+fn log_throws(mut events: MessageReader<LiveBallEvent>, mut log: ResMut<Throws>) {
+    for event in events.read() {
+        if let LiveBallEvent::Thrown {
+            base, arm, wild, ..
+        } = *event
+        {
+            log.0.push((base, arm, wild));
+        }
+    }
+}
 
 #[derive(Resource, Default)]
 struct Banners(Vec<String>);
@@ -53,7 +76,7 @@ struct Banners(Vec<String>);
 #[allow(clippy::too_many_arguments)]
 fn drive(
     state: Res<State<GameState>>,
-    thumbs: Res<Thumbs>,
+    mut thumbs: ResMut<Thumbs>,
     play: Option<Res<Play>>,
     score: Option<Res<ScoreBoard>>,
     mut frames: ResMut<LiveFrames>,
@@ -91,6 +114,12 @@ fn drive(
             let defense = intents.get_mut(fielding);
             defense.aim = thumbs.steer;
             defense.tactic = thumbs.switch_at == Some(frames.0);
+            if let Some(exactly) = thumbs.held {
+                *defense = exactly;
+            }
+            if let Some(exactly) = thumbs.once.take() {
+                *defense = exactly;
+            }
             intents.get_mut(batting).secondary = thumbs.send_at == Some(frames.0);
         }
         _ => {}
@@ -107,6 +136,8 @@ fn app_with(fielding: FieldingControl, running: RunningControl, thumbs: Thumbs) 
     app.insert_resource(thumbs)
         .init_resource::<LiveFrames>()
         .init_resource::<Banners>()
+        .init_resource::<Throws>()
+        .add_systems(Last, log_throws)
         .add_systems(DriveGame, drive);
     start_game(&mut app, KeyCode::Digit2);
     app
@@ -272,4 +303,230 @@ fn manual_running_holds_until_sent_and_auto_ignores_the_buttons() {
             .iter()
             .any(|b| b == "RUNNER SENT")
     );
+}
+
+/// Puts the live ball at `pos` moving at `vel`.
+fn place_ball(app: &mut App, pos: Vec3, vel: Vec3) {
+    let mut q = app
+        .world_mut()
+        .query_filtered::<(&mut Transform, &mut Velocity), With<Baseball>>();
+    let (mut tf, mut v) = q.single_mut(app.world_mut()).unwrap();
+    tf.translation = pos;
+    v.linvel = vel;
+    v.angvel = Vec3::ZERO;
+}
+
+fn ball_at(app: &mut App) -> Vec3 {
+    let mut q = app
+        .world_mut()
+        .query_filtered::<&Transform, With<Baseball>>();
+    q.single(app.world()).unwrap().translation
+}
+
+fn where_is(app: &App, man: Entity) -> Vec3 {
+    app.world().get::<Transform>(man).unwrap().translation
+}
+
+/// A manual defense whose controlled fielder, moved to `at`, has just
+/// gathered the ball.
+fn manual_holder(at: Vec3) -> (App, Entity) {
+    let mut app = app_with(
+        FieldingControl::Manual,
+        RunningControl::Auto,
+        Thumbs::default(),
+    );
+    to_live_ball(&mut app);
+    run_until(&mut app, 10, |app| controlled(app).is_some());
+    let man = controlled(&app).unwrap();
+    let y = where_is(&app, man).y;
+    app.world_mut()
+        .get_mut::<Transform>(man)
+        .unwrap()
+        .translation = Vec3::new(at.x, y, at.z);
+    // The bounce, out of his reach (a ball at his feet would be a catch)…
+    place_ball(&mut app, Vec3::new(at.x, 0.1, at.z + 6.0), Vec3::NEG_Y);
+    app.update();
+    // …then the scoop.
+    for _ in 0..20 {
+        place_ball(&mut app, Vec3::new(at.x, 0.1, at.z), Vec3::NEG_Y * 0.1);
+        app.update();
+        if ball_at(&mut app).y > 0.4 {
+            break;
+        }
+    }
+    assert!(ball_at(&mut app).y > 0.4, "he never picked the ball up");
+    (app, man)
+}
+
+fn press(aim: Vec2) -> TeamIntent {
+    TeamIntent {
+        aim,
+        action: true,
+        action_held: true,
+        ..default()
+    }
+}
+
+/// Presses action aiming at `aim`, holds it for `secs`, and lets go.
+fn wind_up_and_throw(app: &mut App, aim: Vec2, secs: f32) {
+    let start = app.world().resource::<Time>().elapsed_secs();
+    let hold = TeamIntent {
+        action: false,
+        ..press(aim)
+    };
+    {
+        let mut thumbs = app.world_mut().resource_mut::<Thumbs>();
+        thumbs.once = Some(press(aim));
+        thumbs.held = Some(hold);
+    }
+    run_until(app, 500, |app| {
+        app.world().resource::<Time>().elapsed_secs() >= start + secs
+    });
+    app.world_mut().resource_mut::<Thumbs>().held = None;
+    app.update();
+    app.update();
+}
+
+fn throws(app: &App) -> &[(usize, f32, bool)] {
+    &app.world().resource::<Throws>().0
+}
+
+#[test]
+fn a_dive_gets_a_ball_going_by() {
+    let mut app = app_with(
+        FieldingControl::Manual,
+        RunningControl::Auto,
+        Thumbs::default(),
+    );
+    to_live_ball(&mut app);
+    run_until(&mut app, 10, |app| controlled(app).is_some());
+    let man = controlled(&app).unwrap();
+    let him = where_is(&app, man);
+    // On the ground first, then going by 2.5 m to his side.
+    place_ball(
+        &mut app,
+        Vec3::new(him.x + 2.5, 0.1, him.z - 8.0),
+        Vec3::NEG_Y,
+    );
+    app.update();
+    place_ball(
+        &mut app,
+        Vec3::new(him.x + 2.5, 0.1, him.z - 3.0),
+        Vec3::Z * 14.0,
+    );
+    app.world_mut().resource_mut::<Thumbs>().once = Some(press(Vec2::ZERO));
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().get::<Playing>(man).map(|p| p.clip),
+        Some(AnimClip::Dive)
+    );
+    let got_it = run_until(&mut app, 60, |app| {
+        let him = where_is(app, man);
+        let ball = ball_at(app);
+        ball.y > 0.4 && Vec2::new(ball.x - him.x, ball.z - him.z).length() < 0.1
+    });
+    assert!(
+        got_it.is_some(),
+        "the dive missed it: ball {:?}, him {:?} from {him:?}, {:?}",
+        ball_at(&mut app),
+        where_is(&app, man),
+        app.world().resource::<Play>().last_outcome()
+    );
+    assert!(
+        where_is(&app, man).x > him.x + 0.4,
+        "he slid toward the ball"
+    );
+}
+
+#[test]
+fn a_manual_holder_keeps_the_ball_and_runs_with_it() {
+    let (mut app, man) = manual_holder(Vec3::new(8.0, 0.0, 36.0));
+    let from = where_is(&app, man);
+    app.world_mut().resource_mut::<Thumbs>().held = Some(TeamIntent {
+        aim: Vec2::Y,
+        ..default()
+    });
+    let start = app.world().resource::<Time>().elapsed_secs();
+    run_until(&mut app, 500, |app| {
+        app.world().resource::<Time>().elapsed_secs() > start + 1.2
+    });
+    assert!(throws(&app).is_empty(), "nobody throws it for him");
+    assert!(where_is(&app, man).z > from.z + 4.0, "he runs with it");
+    assert_eq!(controlled(&app), Some(man));
+}
+
+#[test]
+fn a_quick_release_throws_and_a_held_one_throws_harder() {
+    let at = Vec3::new(8.0, 0.0, 36.0);
+    let (mut app, _) = manual_holder(at);
+    // Screen right is first base.
+    wind_up_and_throw(&mut app, Vec2::X, 0.05);
+    let [(base, soft, wild)] = *throws(&app) else {
+        panic!("one throw, got {:?}", throws(&app));
+    };
+    assert_eq!((base, wild), (0, false));
+
+    let (mut app, _) = manual_holder(at);
+    wind_up_and_throw(&mut app, Vec2::X, 0.42);
+    let [(base, hard, wild)] = *throws(&app) else {
+        panic!("one throw, got {:?}", throws(&app));
+    };
+    assert_eq!((base, wild), (0, false));
+    assert!(hard > soft * 1.2, "{hard} vs {soft}");
+}
+
+#[test]
+fn a_throw_held_too_long_gets_away() {
+    let (mut app, _) = manual_holder(Vec3::new(8.0, 0.0, 36.0));
+    wind_up_and_throw(&mut app, Vec2::X, 0.75);
+    assert!(matches!(throws(&app), [(0, _, true)]), "{:?}", throws(&app));
+    run_until(&mut app, 3_000, |app| {
+        app.world().resource::<Play>().phase != Phase::InPlay
+    });
+    let call = app.world().resource::<Play>().last_outcome();
+    assert!(
+        matches!(call, Some(Outcome::ThrowingError | Outcome::Hit(_))),
+        "nobody is out on a throw that got away: {call:?} in {:?}",
+        app.world().resource::<Play>().phase
+    );
+}
+
+#[test]
+fn stepping_on_first_beats_the_batter() {
+    let first = VariantId::Standard.field().base_positions[0];
+    let (mut app, _) = manual_holder(first + Vec3::new(0.3, 0.0, 0.0));
+    let called = run_until(&mut app, 3_000, |app| {
+        app.world().resource::<Play>().phase != Phase::InPlay
+    });
+    assert!(called.is_some());
+    let call = app.world().resource::<Play>().last_outcome();
+    assert!(matches!(call, Some(Outcome::Out(_))), "{call:?}");
+}
+
+#[test]
+fn the_switch_button_hits_the_cutoff_man() {
+    let (mut app, man) = manual_holder(Vec3::new(12.0, 0.0, 92.0));
+    app.world_mut().resource_mut::<Thumbs>().once = Some(TeamIntent {
+        tactic: true,
+        ..default()
+    });
+    app.update();
+    app.update();
+    let cutoff = controlled(&app).expect("the cutoff man is ours now");
+    assert_ne!(cutoff, man);
+    assert!(where_is(&app, cutoff).z < 85.0, "nearer home");
+    let has_it = run_until(&mut app, 3_000, |app| {
+        let him = where_is(app, cutoff);
+        let ball = ball_at(app);
+        Vec2::new(ball.x - him.x, ball.z - him.z).length() < 0.05 && ball.y > 0.4
+    });
+    assert!(
+        has_it.is_some(),
+        "the throw never got to him: ball {:?}, him {:?}, {:?}",
+        ball_at(&mut app),
+        where_is(&app, cutoff),
+        app.world().resource::<Play>().phase
+    );
+    assert!(throws(&app).is_empty(), "a relay is not the play's throw");
 }

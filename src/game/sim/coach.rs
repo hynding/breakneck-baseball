@@ -354,6 +354,7 @@ fn build_snapshot(
             && facts.controlled.0 == facts.active.chaser(),
         covers,
         holding_since: facts.active.holding_since(),
+        holder_steered: facts.active.held_by_hand(),
         fielders: rigs
             .fielders
             .iter()

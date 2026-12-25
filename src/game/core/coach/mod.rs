@@ -264,6 +264,9 @@ pub struct CoachSnapshot {
     pub covers: Vec<(usize, usize)>,
     /// Game time a fielder gathered the ball and began holding it.
     pub holding_since: Option<f32>,
+    /// A player fielding by hand has the ball: when it goes is theirs to
+    /// decide, so no auto-throw deadline runs.
+    pub holder_steered: bool,
     pub fielders: Vec<FielderFacts>,
     /// FieldSpec fielder spots (same indexing as `FielderFacts::index`).
     pub fielder_spots: Vec<Vec3>,

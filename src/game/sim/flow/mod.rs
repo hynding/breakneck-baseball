@@ -855,6 +855,9 @@ pub enum LiveBallEvent {
         /// The thrower's arm as a multiple of an average one
         /// (`Ratings::arm_factor`): the race runs at his throw speed.
         arm: f32,
+        /// A player held the throw too long and it got away
+        /// (`rules::overthrown`): nobody is out and everyone moves up.
+        wild: bool,
     },
     /// The thrown ball (relay leg included) has been received and the play
     /// is physically dead — the cue [`resolve_live_play`] waits for before

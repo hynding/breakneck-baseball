@@ -1041,3 +1041,26 @@ fn a_fielder_beside_the_fence_pegs_the_batter_between_posts() {
     assert!((along - from.distance(to)).abs() < 0.05, "{stretched:?}");
     assert!(stretched.aim.distance(from) > 0.5 && stretched.aim.distance(to) > 0.5);
 }
+
+#[test]
+fn an_overthrow_turns_outs_into_errors_and_gives_a_base() {
+    assert_eq!(
+        overthrown(Outcome::Out(OutKind::Ground), 3),
+        Outcome::ThrowingError
+    );
+    assert_eq!(
+        overthrown(Outcome::DoublePlay { out_base: 1 }, 3),
+        Outcome::ThrowingError
+    );
+    assert_eq!(overthrown(Outcome::Hit(1), 3), Outcome::Hit(2));
+    assert_eq!(overthrown(Outcome::Hit(3), 3), Outcome::Hit(3));
+    let caught = OutKind::Fly {
+        deep: false,
+        tag: TagUp::Hold,
+    };
+    assert_eq!(
+        overthrown(Outcome::Out(caught), 3),
+        Outcome::Out(caught),
+        "a catch is a catch"
+    );
+}

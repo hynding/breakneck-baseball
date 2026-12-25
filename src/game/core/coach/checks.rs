@@ -346,7 +346,7 @@ impl Coach {
         out: &mut Vec<CoachFinding>,
     ) {
         // A held gathered ball auto-throws by the deadline.
-        if let Some(held_at) = s.holding_since {
+        if let Some(held_at) = s.holding_since.filter(|_| !s.holder_steered) {
             let deadline = held_at + s.auto_throw_delay_secs + self.tol.throw_hold_grace_secs;
             if s.time > deadline && !self.play.hold_flagged {
                 self.play.hold_flagged = true;

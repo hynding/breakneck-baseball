@@ -17,13 +17,18 @@ use bevy_rapier3d::prelude::Velocity;
 use crate::game::animation::{AnimClip, MoveIntent, Playing};
 use crate::game::ball::{BALL_DRAG_FACTOR, Baseball, InFlight, MAGNUS_FACTOR};
 use crate::game::flow::{BallInPlayEvent, DuelThrowKind, LiveBallEvent, Phase, Play};
-use crate::game::input::{Controllers, Intents};
+use crate::game::input::{Controllers, Intents, TeamIntent};
 use crate::game::player::{CatcherRole, Fielder, Pitcher};
 use crate::game::roster::{Ratings, Rosters};
 use crate::game::rules;
 use crate::game::settings::{FieldingControl, Settings, fielding_for};
 use crate::game::variant::{FieldSpec, PaceTuning, Ruleset};
 use crate::game::{GameState, ScoreBoard};
+
+mod manual;
+
+pub use manual::ThrowCharge;
+use manual::{Charge, DefenseHands, Lunge, Reach};
 
 /// Jog speed returning to position — chase speed itself now lives at
 /// `Ruleset.pace.fielder_speed` (was `rules::FIELDER_SPEED`).
@@ -153,9 +158,42 @@ pub(crate) struct ActivePlay {
     /// when they leave for their spots ([`release_bag_men`]).
     held: Vec<Entity>,
     release_at: Option<f32>,
+    /// The fielder off his feet for the ball, until he is up again.
+    lunge: Option<Lunge>,
+    /// The throw a player is winding up ([`FieldingControl::Manual`]).
+    charge: Option<Charge>,
+    /// The holder is a player's to run ([`manual::holds_manually`]).
+    by_hand: bool,
 }
 
 impl ActivePlay {
+    /// When `man` is on his feet again after a dive or a leap (0 when he
+    /// already is).
+    fn up_at(&self, man: Entity) -> f32 {
+        self.lunge
+            .filter(|l| l.man == man)
+            .map_or(0.0, |l| l.up_at())
+    }
+
+    /// What `man`'s glove covers this frame.
+    fn reach_of(&self, man: Entity, now: f32) -> Reach {
+        self.lunge
+            .filter(|l| l.man == man)
+            .map_or(Reach::STANDING, |l| l.reach(now))
+    }
+
+    /// A new ball, or none: nobody is down and no throw is wound up.
+    fn clear_hands(&mut self) {
+        self.lunge = None;
+        self.charge = None;
+        self.by_hand = false;
+    }
+
+    /// Whether a player fielding by hand has the ball: no auto-throw is due.
+    pub(crate) fn held_by_hand(&self) -> bool {
+        self.by_hand && matches!(self.state, PlayState::Holding { .. })
+    }
+
     // Read-only observer seams (the Coach and the debug panel read these;
     // nothing outside this module may steer the play through them).
 
@@ -185,11 +223,15 @@ impl ActivePlay {
         &self.cover
     }
 
-    /// `Time::elapsed_secs` at which the current holder gathered the ball,
-    /// while one is deciding a throw.
+    /// `Time::elapsed_secs` at which the current holder gathered the ball
+    /// (or got up with it), while one is deciding a throw.
     pub(crate) fn holding_since(&self) -> Option<f32> {
         match self.state {
-            PlayState::Holding { held_at, .. } => Some(held_at),
+            PlayState::Holding {
+                held_at, holder, ..
+            } => Some(held_at.max(self.up_at(holder))),
+            // On its way to the cutoff man: still the defense's to throw.
+            PlayState::Relayed { arrive_at, .. } => Some(arrive_at),
             _ => None,
         }
     }
@@ -223,6 +265,12 @@ enum PlayState {
         catcher: Entity,
         relay_to: Option<usize>,
     },
+    /// Thrown in to the cutoff man `to`, who has it at `arrive_at` and then
+    /// holds it himself — the play is still on.
+    Relayed {
+        to: Entity,
+        arrive_at: f32,
+    },
     Done,
 }
 
@@ -230,7 +278,12 @@ enum PlayState {
 fn lob_velocity(from: Vec3, to: Vec3) -> Vec3 {
     let flat = Vec3::new(to.x - from.x, 0.0, to.z - from.z);
     let d = flat.length().max(0.1);
-    let t = (d / THROW_SPEED).clamp(0.4, 1.2);
+    lob_velocity_in(from, to, (d / THROW_SPEED).clamp(0.4, 1.2))
+}
+
+/// A lobbed velocity that gets from `from` to `to` in `t` seconds.
+fn lob_velocity_in(from: Vec3, to: Vec3, t: f32) -> Vec3 {
+    let flat = Vec3::new(to.x - from.x, 0.0, to.z - from.z);
     let vy = 0.5 * rules::GRAVITY * t + (to.y - from.y) / t;
     flat / t + Vec3::Y * vy
 }
@@ -578,6 +631,7 @@ fn assign_on_contact(
         };
         active.possessor = None;
         active.landed_at = None;
+        active.clear_hands();
     }
 }
 
@@ -650,12 +704,16 @@ fn chase_and_gather(
     };
     let chaser_pos = chaser_tf.translation;
     let d = horizontal_distance(ball_pos, chaser_pos);
+    let lunging = active.lunge.filter(|l| l.man == chaser).map(|l| l.kind);
+    let reach = active.reach_of(chaser, time.elapsed_secs());
 
     if !bounced {
         // Catch: on the ball as it drops in, before it touches grass. A ball
         // at the edge of reach is a full-extension dive; anything closer is a
         // routine glove-up.
-        if d < 1.2 && ball_pos.y < CATCH_HEIGHT && ball_vel.linvel.y < 0.0 {
+        // (A man in the air takes it on the way up too: a line drive.)
+        let dropping = ball_vel.linvel.y < 0.0 || lunging.is_some();
+        if d < reach.catch && ball_pos.y < reach.height && dropping {
             ball_vel.linvel = Vec3::ZERO;
             ball_vel.angvel = Vec3::ZERO;
             commands.entity(ball_entity).remove::<InFlight>();
@@ -664,7 +722,9 @@ fn chase_and_gather(
             } else {
                 AnimClip::GloveUp
             };
-            commands.entity(chaser).insert(Playing::new(catch_clip));
+            if lunging.is_none() {
+                commands.entity(chaser).insert(Playing::new(catch_clip));
+            }
             if let Ok((_, _, mut intent)) = fielders.get_mut(chaser) {
                 intent.target = None;
             }
@@ -774,12 +834,14 @@ fn chase_and_gather(
 
     // Run at the real ball until it's in reach, then gather it into the
     // hold — the throw decision comes in `hold_and_throw`.
-    if d < REACH && ball_pos.y < 1.2 {
+    if d < reach.gather && ball_pos.y < 1.2 {
         ball_vel.linvel = Vec3::ZERO;
         ball_vel.angvel = Vec3::ZERO;
-        commands
-            .entity(chaser)
-            .insert(Playing::new(AnimClip::ScoopBall));
+        if lunging.is_none() {
+            commands
+                .entity(chaser)
+                .insert(Playing::new(AnimClip::ScoopBall));
+        }
         if let Ok((_, _, mut intent)) = fielders.get_mut(chaser) {
             intent.target = None;
         }
@@ -806,6 +868,9 @@ fn chase_and_gather(
 /// base's direction and press action) on the honest race clock, or, once the
 /// hold window lapses, to the most reasonable out on the backdated gather
 /// clock — so the analytic outcome never punishes the presentation delay.
+/// Under [`FieldingControl::Manual`] the ball is the player's until he lets
+/// a throw go ([`Charge`]) or steps on a bag for the force
+/// ([`step_on_bag`]), all of it on the honest clock.
 #[allow(clippy::too_many_arguments)]
 fn hold_and_throw(
     time: Res<Time>,
@@ -813,10 +878,7 @@ fn hold_and_throw(
     field: Res<FieldSpec>,
     ruleset: Res<Ruleset>,
     bases: Res<rules::Bases>,
-    score: Res<ScoreBoard>,
-    intents: Res<Intents>,
-    controllers: Res<Controllers>,
-    settings: Option<Res<Settings>>,
+    hands: DefenseHands,
     mut active: ResMut<ActivePlay>,
     mut ball_q: Query<(&mut Transform, &mut Velocity), With<Baseball>>,
     fielders: FielderSpots,
@@ -853,16 +915,79 @@ fn hold_and_throw(
     let now = time.elapsed_secs();
     // Every race this throw starts runs at the holder's own arm.
     let arm = grades_of(&grades, holder).arm_factor();
-    let ruleset = ruleset.with_arm(arm);
-    let intent = intents.get(score.fielding_team());
-    let picks = defense_control(&score, &controllers, settings.as_deref()) != FieldingControl::Auto;
-    let manual = if picks && intent.action {
-        rules::aimed_base(intent.aim, &field)
-    } else {
-        None
+    let intent = hands.intent();
+    let outs = hands.score.outs;
+    let up_at = active.up_at(holder);
+    let own_ball = manual::holds_manually(hands.control(), tag_throw, &ruleset);
+    active.by_hand = own_ball;
+    // The throw a player lets go: which way, and how long he held it.
+    let released = match hands.control() {
+        FieldingControl::Manual if own_ball => {
+            Charge::follow(&mut active.charge, &intent, now, up_at)
+        }
+        FieldingControl::Assisted if intent.action && now >= up_at => Some((intent.aim, 0.0)),
+        _ => None,
     };
+    let aimed = released.and_then(|(aim, _)| rules::aimed_base(aim, &field));
+    // Off the ground first, whatever he does with it.
+    if now < up_at {
+        return;
+    }
     let going = play.runners_going();
     let landed = active.landed_at.unwrap_or(0.0);
+    let from = ball_tf.translation;
+    if own_ball
+        && released.is_none()
+        && let Some((base, race_time)) = step_on_bag(
+            from,
+            play.since_contact(now),
+            landed,
+            &bases,
+            going,
+            outs,
+            &field,
+            &ruleset,
+        )
+    {
+        // His foot is on the bag: the throw's race with no throw in it. A
+        // double play still goes on to first.
+        let two = matches!(
+            rules::resolve_thrown(
+                from,
+                race_time,
+                landed,
+                base,
+                &bases,
+                going,
+                outs,
+                play.runner_orders(),
+                &field,
+                &ruleset.with_arm(arm),
+            ),
+            rules::Outcome::DoublePlay { .. }
+        );
+        reports.write(LiveBallEvent::Thrown {
+            pos: from,
+            base,
+            race_time,
+            landed_secs: landed,
+            arm,
+            wild: false,
+        });
+        active.state = PlayState::Thrown {
+            catcher: holder,
+            relay_to: two.then_some(0),
+        };
+        active.charge = None;
+        return;
+    }
+    // How long he held the button is what's on the throw.
+    let (power, over) = released.map_or((1.0, false), |(_, held)| {
+        let dist = aimed.map_or(0.0, |b| horizontal_distance(from, cover_pos(&field, b)));
+        manual::throw_power(held, dist)
+    });
+    let arm = arm * power;
+    let ruleset = ruleset.with_arm(arm);
     // Yard rules: the throw goes at a runner off his post, or in to the
     // post the batter stops at — the same pure play flow will call.
     let peg = (ruleset.counts.peg_outs
@@ -888,16 +1013,36 @@ fn hold_and_throw(
             return;
         }
         (field.base_count(), race_time)
-    } else if let Some(base) = manual {
+    } else if let Some(base) = aimed {
         (base, play.since_contact(now))
+    } else if own_ball {
+        // Let go with no base picked, or held so long the game steps in:
+        // the sensible throw, on the clock as it stands.
+        if released.is_none() && now - held_at < manual::MANUAL_HOLD_SECS {
+            return;
+        }
+        let honest = play.since_contact(now);
+        let target = rules::throw_target(
+            from,
+            honest,
+            landed,
+            &bases,
+            going,
+            outs,
+            &field,
+            &ruleset.pace,
+        );
+        (target, honest)
     } else if now - held_at >= ruleset.pace.auto_throw_delay_secs {
+        // A man who dove for it throws from when he was up.
+        let race_time = race_time.max(play.since_contact(up_at));
         let target = rules::throw_target(
             ball_tf.translation,
             race_time,
             landed,
             &bases,
             going,
-            score.outs,
+            outs,
             &field,
             &ruleset.pace,
         );
@@ -917,18 +1062,18 @@ fn hold_and_throw(
             base,
             &bases,
             going,
-            score.outs,
+            outs,
             orders,
             &field,
             &ruleset,
         )
     });
     let relay_to = outcome
-        .filter(|outcome| matches!(outcome, rules::Outcome::DoublePlay { .. }))
+        .filter(|outcome| !over && matches!(outcome, rules::Outcome::DoublePlay { .. }))
         .map(|_| 0);
     // A throw the race says sails goes high and on past the bag, over the
     // first baseman's glove, and rolls out toward the fence.
-    let sails = outcome == Some(rules::Outcome::ThrowingError);
+    let sails = over || outcome == Some(rules::Outcome::ThrowingError);
 
     // A peg flies at the runner, chest high; nobody covers in the yard, so
     // whoever stands nearest the aim takes it in.
@@ -949,7 +1094,6 @@ fn hold_and_throw(
                 .map(|(entity, _)| entity)
         });
 
-    let from = ball_tf.translation;
     let aim = if sails {
         let on = Vec3::new(target_pos.x - from.x, 0.0, target_pos.z - from.z).normalize_or_zero();
         target_pos + on * SAIL_PAST_M + Vec3::Y * SAIL_HIGH_M
@@ -971,12 +1115,50 @@ fn hold_and_throw(
         race_time: throw_time,
         landed_secs: landed,
         arm,
+        wild: over,
     });
     active.state = PlayState::Thrown {
         catcher: receiver.unwrap_or(holder),
         relay_to,
     };
     active.possessor = None;
+}
+
+/// The bag the man with the ball at `at` is standing on, if stepping on it
+/// now (`now` on the contact clock) gets the runner forced there, and the
+/// race time to call it with: a throw from the bag to the bag, already made.
+#[allow(clippy::too_many_arguments)]
+fn step_on_bag(
+    at: Vec3,
+    now: f32,
+    landed: f32,
+    bases: &rules::Bases,
+    going: bool,
+    outs: u32,
+    field: &FieldSpec,
+    rules: &Ruleset,
+) -> Option<(usize, f32)> {
+    let base = (0..=field.base_count())
+        .find(|&b| horizontal_distance(at, cover_pos(field, b)) < manual::BAG_TOUCH_M)?;
+    let race_time = now - rules.pace.throw_transfer_secs;
+    matches!(
+        rules::resolve_thrown(
+            at,
+            race_time,
+            landed,
+            base,
+            bases,
+            going,
+            outs,
+            rules::RunnerCall::Neutral,
+            field,
+            rules,
+        ),
+        rules::Outcome::Out(rules::OutKind::Ground)
+            | rules::Outcome::DoublePlay { .. }
+            | rules::Outcome::FieldersChoice { .. }
+    )
+    .then_some((base, race_time))
 }
 
 /// The throw arrives: the receiver stops the ball dead — or, on a double
@@ -1149,6 +1331,7 @@ fn switch_fielder(
     mut active: ResMut<ActivePlay>,
     ball_q: Query<(&Transform, &Velocity), With<Baseball>>,
     fielders: Query<(Entity, &Transform), With<Fielder>>,
+    mut moves: Query<&mut MoveIntent, With<Fielder>>,
     grades: Query<&FielderGrades>,
     knocked: Query<(), With<crate::game::traffic::Knocked>>,
 ) {
@@ -1181,10 +1364,19 @@ fn switch_fielder(
     let Some(next) = best_switch(chaser, goal, &fielders, &grades, &knocked, &ruleset.pace) else {
         return;
     };
-    for (_, man) in active.cover.iter_mut() {
+    // The man he took it from goes to the bag he left, or trails the ball in
+    // case it gets by.
+    let out = Vec3::new(goal.x, 0.0, goal.z).normalize_or_zero();
+    let mut send = cap_loose_ball(goal + out * BACKUP_DEPTH, &field, GROUND_FENCE_MARGIN);
+    for (base, man) in active.cover.iter_mut() {
         if *man == next {
             *man = chaser;
+            send = cover_spot(&field, *base);
         }
+    }
+    if let Ok(mut intent) = moves.get_mut(chaser) {
+        intent.target = Some(send);
+        intent.speed = chase_speed(&grades, chaser, &ruleset.pace);
     }
     active.state = PlayState::Chasing {
         chaser: next,
@@ -1230,6 +1422,7 @@ fn publish_controlled(
         _ if !human => None,
         PlayState::Chasing { chaser, .. } => Some(chaser),
         PlayState::Holding { holder, .. } => Some(holder),
+        PlayState::Relayed { to, .. } => Some(to),
         _ => None,
     };
     controlled.set_if_neq(ControlledFielder(man));
@@ -1254,6 +1447,7 @@ fn return_to_spots(
         return;
     }
     active.state = PlayState::Idle;
+    active.clear_hands();
     let mut held: Vec<Entity> = active.cover.iter().map(|&(_, e)| e).collect();
     held.extend(active.possessor);
     active.cover.clear();
@@ -1499,6 +1693,7 @@ fn reset_active(mut active: ResMut<ActivePlay>) {
     active.possessor = None;
     active.held.clear();
     active.release_at = None;
+    active.clear_hands();
 }
 
 pub struct FieldingPlugin;
@@ -1513,6 +1708,7 @@ impl Plugin for FieldingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ActivePlay>()
             .init_resource::<ControlledFielder>()
+            .init_resource::<ThrowCharge>()
             .add_systems(crate::game::game_start(), reset_active)
             .add_systems(
                 Update,
@@ -1520,9 +1716,17 @@ impl Plugin for FieldingPlugin {
                     stamp_fielder_grades,
                     assign_on_contact,
                     pitcher_reacts,
+                    manual::start_lunge,
                     chase_and_gather,
                     switch_fielder,
                     steer_chaser,
+                    (
+                        manual::steer_holder,
+                        manual::carry_lunge,
+                        manual::receive_cutoff,
+                        manual::throw_to_cutoff,
+                    )
+                        .chain(),
                     hold_and_throw,
                     receive_throw,
                     return_to_spots,
@@ -1531,6 +1735,7 @@ impl Plugin for FieldingPlugin {
                     cover_duel_throw,
                     carry_possessed_ball,
                     publish_controlled,
+                    manual::publish_charge,
                 )
                     .chain()
                     .in_set(FieldingChain)

@@ -104,6 +104,7 @@ fn throw_to(app: &mut App, base: usize) {
         race_time: 3.0,
         landed_secs: 0.0,
         arm: 1.0,
+        wild: false,
     });
 }
 

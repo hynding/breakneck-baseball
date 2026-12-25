@@ -96,7 +96,11 @@ impl Plugin for FxPlugin {
                     tick_trail,
                     throw::stage_duel_throw,
                     rain::fall_rain,
-                    control_ring::follow_controlled_fielder,
+                    (
+                        control_ring::follow_controlled_fielder,
+                        control_ring::charge_the_ring,
+                    )
+                        .chain(),
                 )
                     .run_if(in_state(GameState::Playing)),
             )

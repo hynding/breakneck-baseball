@@ -187,6 +187,7 @@ pub(super) fn resolve_live_play(
                 race_time,
                 landed_secs,
                 arm,
+                wild,
             } => {
                 let outcome = rules::resolve_thrown(
                     pos,
@@ -200,6 +201,11 @@ pub(super) fn resolve_live_play(
                     &field,
                     &rules_res.with_arm(arm),
                 );
+                let outcome = if wild {
+                    rules::overthrown(outcome, field.base_count())
+                } else {
+                    outcome
+                };
                 // The race is decided the moment the ball leaves the hand —
                 // but the play stays visually alive until it lands in the
                 // glove: the throw flies, the batter rounds the bases, and

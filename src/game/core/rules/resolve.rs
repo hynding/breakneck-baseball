@@ -709,6 +709,27 @@ pub fn resolve_thrown(
     }
 }
 
+/// What a throw that got away from the man who made it does to the call the
+/// race would have made: the out it would have been is an error with the
+/// batter on first, and a hit is worth a base more (never past the last
+/// bag: nobody walks home on it).
+pub fn overthrown(outcome: Outcome, base_count: usize) -> Outcome {
+    let last = base_count as u32;
+    match outcome {
+        Outcome::Out(OutKind::Ground)
+        | Outcome::DoublePlay { .. }
+        | Outcome::FieldersChoice { .. } => Outcome::ThrowingError,
+        Outcome::Out(OutKind::Stretching { advanced }) => Outcome::Hit((advanced + 1).min(last)),
+        Outcome::Hit(n) => Outcome::Hit((n + 1).min(last)),
+        Outcome::ExtraBase { hit, runner, .. } => Outcome::ExtraBase {
+            hit,
+            runner,
+            safe: true,
+        },
+        other => other,
+    }
+}
+
 /// The batting side's runner call from its held aim during a live ball:
 /// stick down sends the batter for the extra base (matching the send-the-
 /// runner steal convention), stick up holds him a base early.
