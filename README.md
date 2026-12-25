@@ -76,6 +76,31 @@ catch: the runner slides, the ball arrives, and only then is the call made.
 A prompt at the top of the screen names each human side's button while the
 running game is on.
 
+**Fielding and base running** — two settings, FIELDING and BASE RUNNING,
+choose how much of the live ball you play by hand. Each is Auto, Assisted
+(the default) or Manual, applies to every human player, and never changes the
+CPU, which always plays the automatic game.
+
+- *Fielding, Assisted:* the fielder playing the ball runs his own route, and
+  deflecting the aim takes him over while you hold it. A ring at his feet shows
+  who you control. The manager's-call button (`Q` / `Slash` / pad North) switches
+  to the team mate who can get to the ball soonest; press it again to switch
+  back. Once he has the ball, hold a base's direction (right = first, up =
+  second, left = third, down = home) and press action to throw there, or let him
+  make the smart throw.
+- *Fielding, Manual:* the same, except your fielder only moves when you move
+  him (no automatic route, and the ball is never handed to a team mate unless
+  you switch).
+- *Fielding, Auto:* the defense plays itself.
+- *Base running, Assisted:* while the ball is live, hold Down to send the
+  batter for an extra base or Up to hold him. The lead runner makes his own read
+  unless you press the running-game button to **send him** (on a fly ball: tag
+  up and go) or the manager's-call button to **hold him**. A banner confirms
+  the call.
+- *Base running, Manual:* the same, but the lead runner never takes an extra
+  base or tags up unless you send him.
+- *Base running, Auto:* the runners run themselves.
+
 ## Building
 
 Requires Rust (edition 2024, `rust-version` in `Cargo.toml`).

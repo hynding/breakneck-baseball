@@ -209,7 +209,9 @@ pub(super) fn spawn_touch_overlay(mut commands: Commands, theme: Res<Theme>) {
 /// desktop players never see it. Once the ball is in play the swing lines
 /// give way to runner steering: the pad/button regions have released (see
 /// `zone_pad_active`), and a hint still advertising them would send taps
-/// into controls that no longer exist.
+/// into controls that no longer exist. `live_hands` is false when the
+/// player's FIELDING / BASE RUNNING setting (for the side they are on) is
+/// Auto: the live ball then has no line.
 fn hint_line(
     scheme: TouchScheme,
     driven: bool,
@@ -217,6 +219,7 @@ fn hint_line(
     batting: bool,
     phase: Phase,
     seen: bool,
+    live_hands: bool,
 ) -> &'static str {
     // Paused: the gameplay hint over the pause board would describe
     // controls the (Playing-gated) translator isn't serving. Owned HERE —
@@ -240,10 +243,12 @@ fn hint_line(
     // instead of falling through to a swing hint whose taps would steer
     // runners), the duel itself → the role's controls.
     if phase == Phase::InPlay {
-        return if batting {
-            "BALL IS LIVE - DRAG DOWN TO SEND RUNNERS, UP TO HOLD"
-        } else {
-            "BALL IS LIVE - DRAG STEERS THE CHASER - SECOND FINGER THROWS"
+        // The Auto settings take the live ball out of the player's hands:
+        // no line advertising a drag that does nothing.
+        return match (batting, live_hands) {
+            (_, false) => "",
+            (true, true) => "BALL IS LIVE - DRAG DOWN TO SEND RUNNERS, UP TO HOLD",
+            (false, true) => "BALL IS LIVE - DRAG STEERS THE CHASER - SECOND FINGER THROWS",
         };
     }
     if !phase.pre_contact() {
@@ -527,6 +532,11 @@ pub(super) fn paint_touch_overlay(
         batting,
         play.phase,
         seen,
+        if batting {
+            settings.running != crate::game::settings::RunningControl::Auto
+        } else {
+            settings.fielding != crate::game::settings::FieldingControl::Auto
+        },
     );
     let Ok(mut last) = last.single_mut() else {
         return;

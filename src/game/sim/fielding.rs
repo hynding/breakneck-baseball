@@ -17,10 +17,11 @@ use bevy_rapier3d::prelude::Velocity;
 use crate::game::animation::{AnimClip, MoveIntent, Playing};
 use crate::game::ball::{BALL_DRAG_FACTOR, Baseball, InFlight, MAGNUS_FACTOR};
 use crate::game::flow::{BallInPlayEvent, DuelThrowKind, LiveBallEvent, Phase, Play};
-use crate::game::input::{Controllers, InputSource, Intents};
+use crate::game::input::{Controllers, Intents};
 use crate::game::player::{CatcherRole, Fielder, Pitcher};
 use crate::game::roster::{Ratings, Rosters};
 use crate::game::rules;
+use crate::game::settings::{FieldingControl, Settings, fielding_for};
 use crate::game::variant::{FieldSpec, PaceTuning, Ruleset};
 use crate::game::{GameState, ScoreBoard};
 
@@ -83,6 +84,24 @@ const GROUND_FENCE_MARGIN: f32 = 0.6;
 /// without one plays as a league-average 50.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FielderGrades(pub Ratings);
+
+/// The fielder a human defense is playing the ball with right now — the
+/// chaser, then the man holding it — or `None` when no human fields this
+/// live ball (a CPU defense, [`FieldingControl::Auto`], or no live ball).
+/// Rewritten every frame at the end of the fielding chain; the control ring
+/// and the Coach read it (a fielder a person is steering is theirs to run,
+/// not the automatic route's).
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ControlledFielder(pub Option<Entity>);
+
+/// The fielding control the defense is playing with this frame.
+fn defense_control(
+    score: &ScoreBoard,
+    controllers: &Controllers,
+    settings: Option<&Settings>,
+) -> FieldingControl {
+    fielding_for(score.fielding_team(), controllers, settings)
+}
 
 /// The grades of `fielder` (average when unstamped).
 fn grades_of(grades: &Query<&FielderGrades>, fielder: Entity) -> Ratings {
@@ -585,6 +604,8 @@ fn chase_and_gather(
     ruleset: Res<Ruleset>,
     bases: Res<rules::Bases>,
     score: Res<ScoreBoard>,
+    controllers: Res<Controllers>,
+    settings: Option<Res<Settings>>,
     wind: Res<rules::Wind>,
     mut ball_q: Query<(Entity, &Transform, &mut Velocity), With<Baseball>>,
     mut fielders: Query<(Entity, &Transform, &mut MoveIntent), With<Fielder>>,
@@ -658,6 +679,7 @@ fn chase_and_gather(
                     &bases,
                     score.outs,
                     play.runners_going(),
+                    play.runner_orders().lead,
                     &field,
                     &ruleset.with_arm(arm),
                 ),
@@ -720,8 +742,13 @@ fn chase_and_gather(
         rules::ground_reach_secs(from, ball_pos, ball_vel.linvel, &own)
     };
     let chaser_secs = ground_secs(chaser, chaser_pos);
+    // A manual defense hands the ball over itself (the switch button):
+    // the man the player is running never has it taken off him.
+    let manual =
+        defense_control(&score, &controllers, settings.as_deref()) == FieldingControl::Manual;
     let takeover = fielders
         .iter()
+        .filter(|_| !manual)
         .filter(|(e, tf, _)| {
             *e != chaser
                 && !knocked.contains(*e)
@@ -788,6 +815,8 @@ fn hold_and_throw(
     bases: Res<rules::Bases>,
     score: Res<ScoreBoard>,
     intents: Res<Intents>,
+    controllers: Res<Controllers>,
+    settings: Option<Res<Settings>>,
     mut active: ResMut<ActivePlay>,
     mut ball_q: Query<(&mut Transform, &mut Velocity), With<Baseball>>,
     fielders: FielderSpots,
@@ -826,7 +855,8 @@ fn hold_and_throw(
     let arm = grades_of(&grades, holder).arm_factor();
     let ruleset = ruleset.with_arm(arm);
     let intent = intents.get(score.fielding_team());
-    let manual = if intent.action {
+    let picks = defense_control(&score, &controllers, settings.as_deref()) != FieldingControl::Auto;
+    let manual = if picks && intent.action {
         rules::aimed_base(intent.aim, &field)
     } else {
         None
@@ -878,7 +908,7 @@ fn hold_and_throw(
 
     // Same pure race flow will run: if this throw turns two, the receiver
     // fires the visible relay on to first.
-    let call = rules::runner_call_from_aim(intents.get(score.batting_team()).aim);
+    let orders = play.runner_orders();
     let outcome = (!tag_throw).then(|| {
         rules::resolve_thrown(
             ball_tf.translation,
@@ -888,7 +918,7 @@ fn hold_and_throw(
             &bases,
             going,
             score.outs,
-            call,
+            orders,
             &field,
             &ruleset,
         )
@@ -1053,13 +1083,17 @@ fn carry_possessed_ball(
 /// A human defense steers the chaser directly: while the stick is deflected
 /// the fielder runs where it points (screen aim → world, same mapping as the
 /// throw selector) instead of the auto intercept — risk and reward, since a
-/// missed route means a dropped-in hit. Runs after `chase_and_gather` so the
-/// override wins the frame; the CPU never steers.
+/// missed route means a dropped-in hit. Under [`FieldingControl::Assisted`]
+/// a centred stick hands him back to the auto intercept; under
+/// [`FieldingControl::Manual`] he stands where the player left him. Runs
+/// after `chase_and_gather` so the override wins the frame; the CPU (and
+/// [`FieldingControl::Auto`]) never steers.
 #[allow(clippy::too_many_arguments)]
 fn steer_chaser(
     play: Res<Play>,
     score: Res<ScoreBoard>,
     controllers: Res<Controllers>,
+    settings: Option<Res<Settings>>,
     intents: Res<Intents>,
     field: Res<FieldSpec>,
     ruleset: Res<Ruleset>,
@@ -1073,22 +1107,132 @@ fn steer_chaser(
     if play.phase != Phase::InPlay {
         return;
     }
-    if controllers.source(score.fielding_team()) == InputSource::Cpu {
+    let control = defense_control(&score, &controllers, settings.as_deref());
+    if control == FieldingControl::Auto {
         return;
     }
     let aim = intents.get(score.fielding_team()).aim;
+    let Ok((tf, mut intent)) = fielders.get_mut(chaser) else {
+        return;
+    };
     if aim.length() < rules::AIM_DEADZONE {
+        if control == FieldingControl::Manual && intent.target.is_some() {
+            intent.target = None;
+        }
         return;
     }
     let dir = Vec3::new(rules::aim_to_world_x(aim.x), 0.0, aim.y).normalize_or_zero();
-    if let Ok((tf, mut intent)) = fielders.get_mut(chaser) {
-        intent.target = Some(cap_inside_fence(
-            tf.translation + dir * 4.0,
-            &field,
-            GROUND_FENCE_MARGIN,
-        ));
-        intent.speed = chase_speed(&grades, chaser, &ruleset.pace);
+    intent.target = Some(cap_inside_fence(
+        tf.translation + dir * 4.0,
+        &field,
+        GROUND_FENCE_MARGIN,
+    ));
+    intent.speed = chase_speed(&grades, chaser, &ruleset.pace);
+}
+
+/// The switch button (the manager's-call button, free while the ball is
+/// live) hands the chase to the team mate who can get to the ball soonest
+/// — where a fly is coming down, or the ball itself once it is on the
+/// grass. Pressed again it hands it back. A cover man who takes the ball
+/// gives his bag to the fielder he took it from. Human defenses only, and
+/// not under [`FieldingControl::Auto`].
+#[allow(clippy::too_many_arguments)]
+fn switch_fielder(
+    play: Res<Play>,
+    score: Res<ScoreBoard>,
+    controllers: Res<Controllers>,
+    settings: Option<Res<Settings>>,
+    intents: Res<Intents>,
+    ruleset: Res<Ruleset>,
+    wind: Res<rules::Wind>,
+    field: Res<FieldSpec>,
+    mut active: ResMut<ActivePlay>,
+    ball_q: Query<(&Transform, &Velocity), With<Baseball>>,
+    fielders: Query<(Entity, &Transform), With<Fielder>>,
+    grades: Query<&FielderGrades>,
+    knocked: Query<(), With<crate::game::traffic::Knocked>>,
+) {
+    let PlayState::Chasing { chaser, bounced } = active.state else {
+        return;
+    };
+    if play.phase != Phase::InPlay || !intents.get(score.fielding_team()).tactic {
+        return;
     }
+    if defense_control(&score, &controllers, settings.as_deref()) == FieldingControl::Auto {
+        return;
+    }
+    let Ok((ball_tf, ball_vel)) = ball_q.single() else {
+        return;
+    };
+    let goal = if bounced {
+        ball_tf.translation
+    } else {
+        rules::trace_flight(
+            ball_tf.translation,
+            ball_vel.linvel,
+            ball_vel.angvel,
+            BALL_DRAG_FACTOR,
+            MAGNUS_FACTOR,
+            wind.0,
+            &field.zones,
+        )
+        .landing
+    };
+    let Some(next) = best_switch(chaser, goal, &fielders, &grades, &knocked, &ruleset.pace) else {
+        return;
+    };
+    for (_, man) in active.cover.iter_mut() {
+        if *man == next {
+            *man = chaser;
+        }
+    }
+    active.state = PlayState::Chasing {
+        chaser: next,
+        bounced,
+    };
+}
+
+/// The fielder other than `chaser` who reaches `goal` soonest at his own
+/// range (nobody a car has knocked down).
+fn best_switch(
+    chaser: Entity,
+    goal: Vec3,
+    fielders: &Query<(Entity, &Transform), With<Fielder>>,
+    grades: &Query<&FielderGrades>,
+    knocked: &Query<(), With<crate::game::traffic::Knocked>>,
+    pace: &PaceTuning,
+) -> Option<Entity> {
+    fielders
+        .iter()
+        .filter(|(e, _)| *e != chaser && !knocked.contains(*e))
+        .map(|(e, tf)| {
+            let mut own = pace.clone();
+            own.fielder_speed = chase_speed(grades, e, pace);
+            (e, rules::catch_time(tf.translation, goal, &own))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(e, _)| e)
+}
+
+/// Publishes [`ControlledFielder`]: the man a human defense is playing the
+/// ball with this frame.
+fn publish_controlled(
+    play: Res<Play>,
+    score: Res<ScoreBoard>,
+    controllers: Res<Controllers>,
+    settings: Option<Res<Settings>>,
+    active: Res<ActivePlay>,
+    mut controlled: ResMut<ControlledFielder>,
+) {
+    let human = play.phase == Phase::InPlay
+        && defense_control(&score, &controllers, settings.as_deref()) != FieldingControl::Auto;
+    let man = match active.state {
+        _ if !human => None,
+        PlayState::Chasing { chaser, .. } => Some(chaser),
+        PlayState::Holding { holder, .. } => Some(holder),
+        _ => None,
+    };
+    controlled.set_if_neq(ControlledFielder(man));
 }
 
 /// During the result pause, everyone jogs back to their spot.
@@ -1368,6 +1512,7 @@ pub struct FieldingChain;
 impl Plugin for FieldingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ActivePlay>()
+            .init_resource::<ControlledFielder>()
             .add_systems(crate::game::game_start(), reset_active)
             .add_systems(
                 Update,
@@ -1376,6 +1521,7 @@ impl Plugin for FieldingPlugin {
                     assign_on_contact,
                     pitcher_reacts,
                     chase_and_gather,
+                    switch_fielder,
                     steer_chaser,
                     hold_and_throw,
                     receive_throw,
@@ -1384,6 +1530,7 @@ impl Plugin for FieldingPlugin {
                     set_for_situation,
                     cover_duel_throw,
                     carry_possessed_ball,
+                    publish_controlled,
                 )
                     .chain()
                     .in_set(FieldingChain)

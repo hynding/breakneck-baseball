@@ -255,6 +255,9 @@ pub struct CoachSnapshot {
     pub contact: Option<ContactFacts>,
     /// Index into `fielders` of the assigned chaser, while one is chasing.
     pub chaser: Option<usize>,
+    /// A human is running the chaser (`fielding::ControlledFielder`): his
+    /// route is theirs, so the intercept check leaves him alone.
+    pub chaser_steered: bool,
     /// The fielding assignment: (base index, fielder index); base ==
     /// `base_positions.len()` means home plate. The pitcher covering first
     /// shows as fielder index `usize::MAX`.

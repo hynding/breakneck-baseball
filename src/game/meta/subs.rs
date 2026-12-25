@@ -55,10 +55,11 @@ struct ControlsText;
 /// Same control reference the bottom-of-screen bar used to show during play,
 /// now only surfaced while paused.
 const CONTROLS_TEXT: &str = "P1: WASD + Space   P2: Arrows + Right-Ctrl   Pad: stick + A   \
-     Pitch & Swing: A/Space   Fielding: aim steers, base dir + A/Space throws   \
+     Pitch & Swing: A/Space   Fielding: aim steers, base dir + A/Space throws, Q / Slash / pad Y = switch fielder   \
      Running game: E / Right-Shift / pad B = pickoff (defense) or steal (offense); hold Down = stretch the lead   \
      Manager's call: Q / Slash / pad Y = square to bunt (offense) or intentional walk (defense)   \
-     Batting: Down = send, Up = hold   Esc/P: Subs   C: Camera (orbit: Shift+move/QE, Shift+R reset)   V: At-bat view   \
+     Ball in play (offense): Down = send batter, Up = hold him; E / Right-Shift / pad B = send lead runner (tag up), Q / Slash / pad Y = hold him   \
+     Fielding / Base running: Auto, Assisted or Manual in Settings   Esc/P: Subs   C: Camera (orbit: Shift+move/QE, Shift+R reset)   V: At-bat view   \
      Touch: drag = aim, 2nd finger = action, tap position = swing (pick a scheme with G on the menu)";
 
 /// The dialog's text on a touchscreen: the keyboard and pad bindings above

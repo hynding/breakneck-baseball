@@ -7,7 +7,7 @@ use crate::game::variant::{FieldSpec, PaceTuning, Ruleset};
 
 use super::{
     AIM_DEADZONE, Bases, HALFWAY_FRAC, INFIELD_GATHER_RADIUS, OutKind, Outcome, POP_RADIUS,
-    RunnerCall, TAG_UP_MIN_DIST, TagUp, is_fair,
+    RunnerCall, RunnerOrders, TAG_UP_MIN_DIST, TagUp, is_fair,
 };
 
 /// Whether the runner on (0-indexed) `base` is *forced* to advance: every base
@@ -22,11 +22,16 @@ pub fn is_forced(bases: &Bases, base: usize) -> bool {
 /// runner on third's tag-up read against the throw home ([`read_tag_up`]).
 /// `outs` is the count before the catch; `runners_going` (the hit-and-run
 /// flag) means the runners are doubled off instead — nobody tags.
+///
+/// `lead` is the batting side's call on the runner on third: `Neutral`
+/// leaves the tag-up to his read, `Send` tags him whatever the race says,
+/// `Hold` keeps him on the bag ([`tag_up_with`]).
 pub fn resolve_catch(
     pos: Vec3,
     bases: &Bases,
     outs: u32,
     runners_going: bool,
+    lead: RunnerCall,
     field: &FieldSpec,
     rules: &Ruleset,
 ) -> OutKind {
@@ -41,7 +46,7 @@ pub fn resolve_catch(
     let tag = if runners_going {
         TagUp::Hold
     } else {
-        read_tag_up(pos, bases, outs, field, rules)
+        tag_up_with(lead, pos, bases, outs, field, rules)
     };
     OutKind::Fly {
         deep: dist >= TAG_UP_MIN_DIST * s,
@@ -78,6 +83,36 @@ pub fn read_tag_up(
         TagUp::ThrownOut
     } else {
         TagUp::Hold
+    }
+}
+
+/// The runner on third's tag-up under the batting side's `call`:
+/// `Neutral` is his own [`read_tag_up`]; `Hold` keeps him on the bag;
+/// `Send` tags him on any race he can run (a runner there, fewer than two
+/// out), scoring if he beats the throw and thrown out if he doesn't.
+pub fn tag_up_with(
+    call: RunnerCall,
+    pos: Vec3,
+    bases: &Bases,
+    outs: u32,
+    field: &FieldSpec,
+    rules: &Ruleset,
+) -> TagUp {
+    match call {
+        RunnerCall::Neutral => read_tag_up(pos, bases, outs, field, rules),
+        RunnerCall::Hold => TagUp::Hold,
+        RunnerCall::Send => {
+            let n = field.base_count();
+            if n == 0 || !bases.is_occupied(n - 1) || outs + 1 >= rules.counts.outs_per_half {
+                return TagUp::Hold;
+            }
+            match read_tag_up(pos, bases, outs, field, rules) {
+                TagUp::Scores => TagUp::Scores,
+                // Sent on a race his read would have passed up (or gambled):
+                // the throw beats him unless he really outruns it.
+                TagUp::ThrownOut | TagUp::Hold => TagUp::ThrownOut,
+            }
+        }
     }
 }
 
@@ -540,11 +575,13 @@ fn lead_force(bases: &Bases, field: &FieldSpec) -> usize {
 /// [`Outcome::FieldersChoice`]. No out at all concedes, and the batter takes
 /// every base the throw can't beat — the same walk as [`resolve_gathered`],
 /// whose behaviour this reproduces exactly for a prompt neutral throw to
-/// first with empty bases. `runner_call` is the batting side's say: `Send`
-/// stretches for one extra base against a softer race (cut down trying if it
-/// fails), `Hold` pulls up a base early. On a clean hit the lead runner
-/// aboard reads for one base more ([`read_extra_base`]); a throw to that bag
-/// races him ([`Outcome::ExtraBase`]), a throw anywhere else concedes it.
+/// first with empty bases. `orders` is the batting side's say (a bare
+/// [`RunnerCall`] is the batter's alone): the batter's `Send` stretches for
+/// one extra base against a softer race (cut down trying if it fails),
+/// `Hold` pulls up a base early. On a clean hit the lead runner aboard
+/// reads for one base more ([`read_extra_base`]) — or goes because he was
+/// sent, or stays because he was held; a throw to that bag races him
+/// ([`Outcome::ExtraBase`]), a throw anywhere else concedes it.
 /// `outs` is the count before the play.
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_thrown(
@@ -555,10 +592,11 @@ pub fn resolve_thrown(
     bases: &Bases,
     runners_going: bool,
     outs: u32,
-    runner_call: RunnerCall,
+    orders: impl Into<RunnerOrders>,
     field: &FieldSpec,
     rules: &Ruleset,
 ) -> Outcome {
+    let orders = orders.into();
     // Yard rules: no forces at the bags — the throw goes at a runner.
     if rules.counts.peg_outs {
         return resolve_peg(pos, throw_time, bases, runners_going, field, rules).outcome;
@@ -623,7 +661,7 @@ pub fn resolve_thrown(
     while n < field.base_count() && safe(n + 1) {
         n += 1;
     }
-    let hit = match runner_call {
+    let hit = match orders.batter {
         // Sent for one more: a softer race (the ball is usually elsewhere),
         // but getting it wrong is an out on the bases.
         RunnerCall::Send if n < field.base_count() => {
@@ -655,7 +693,13 @@ pub fn resolve_thrown(
         field,
         &rules.pace,
     );
-    match read.filter(|r| r.go) {
+    // The batting side's call on him overrides his own read.
+    let goes = |r: &ExtraBaseRead| match orders.lead {
+        RunnerCall::Neutral => r.go,
+        RunnerCall::Send => true,
+        RunnerCall::Hold => false,
+    };
+    match read.filter(goes) {
         Some(read) => Outcome::ExtraBase {
             hit,
             runner: read.from,

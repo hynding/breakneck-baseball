@@ -6,8 +6,9 @@ use bevy::prelude::*;
 
 use crate::game::ScoreBoard;
 use crate::game::ball::{Baseball, WallBangEvent};
-use crate::game::input::Intents;
+use crate::game::input::{Controllers, Intents};
 use crate::game::rules::{self, Bases, BattingOrder, Outcome};
+use crate::game::settings::{RunningControl, Settings, running_for};
 use crate::game::variant::{FieldSpec, Ruleset};
 
 use super::result::end_pitch;
@@ -27,6 +28,64 @@ const THROW_SETTLE_CAP: f32 = 2.0;
 /// send-the-batter share one stick convention.
 pub(super) fn wants_send(aim: Vec2) -> bool {
     rules::runner_call_from_aim(aim) == rules::RunnerCall::Send
+}
+
+/// Refreshes the batting side's calls on the live ball
+/// ([`Play::runner_orders`]) until the play is called. The batter's call is
+/// the held stick, read every frame as it always was (Down sends, Up
+/// holds) — for the CPU too, whose aim is its call. A human offense's lead
+/// runner is sent by the running-game button (also: tag up on a fly) and
+/// held by the manager's call; under [`RunningControl::Manual`] he holds
+/// until sent, and under [`RunningControl::Auto`] neither the stick nor the
+/// buttons call anything. The CPU's lead runner always makes his own read.
+pub(super) fn latch_runner_orders(
+    mut play: ResMut<Play>,
+    intents: Res<Intents>,
+    score: Res<ScoreBoard>,
+    controllers: Res<Controllers>,
+    settings: Option<Res<Settings>>,
+    mut banner: MessageWriter<PlayBanner>,
+) {
+    if play.phase != Phase::InPlay || play.resolved {
+        return;
+    }
+    let team = score.batting_team();
+    let intent = intents.get(team);
+    let mode = running_for(team, &controllers, settings.as_deref());
+    let batter = match mode {
+        Some(RunningControl::Auto) => rules::RunnerCall::Neutral,
+        _ => rules::runner_call_from_aim(intent.aim),
+    };
+    let lead = match mode {
+        None | Some(RunningControl::Auto) => rules::RunnerCall::Neutral,
+        Some(control) => {
+            let pressed = if intent.secondary {
+                Some(rules::RunnerCall::Send)
+            } else if intent.tactic {
+                Some(rules::RunnerCall::Hold)
+            } else {
+                None
+            };
+            if let Some(call) = pressed
+                && play.live.lead_choice != Some(call)
+            {
+                play.live.lead_choice = Some(call);
+                let text = match call {
+                    rules::RunnerCall::Send => "RUNNER SENT",
+                    _ => "RUNNER HOLDS",
+                };
+                banner.write(PlayBanner::new(text, BannerTone::Info));
+            }
+            play.live.lead_choice.unwrap_or(match control {
+                RunningControl::Manual => rules::RunnerCall::Hold,
+                _ => rules::RunnerCall::Neutral,
+            })
+        }
+    };
+    let orders = rules::RunnerOrders { batter, lead };
+    if play.live.orders != orders {
+        play.live.orders = orders;
+    }
 }
 
 /// Ticks the play clock. Resolved plays (home runs, or anything already
@@ -54,7 +113,6 @@ pub(super) fn resolve_live_play(
     mut play: ResMut<Play>,
     rules_res: Res<Ruleset>,
     field: Res<FieldSpec>,
-    intents: Res<Intents>,
     mut score: ResMut<ScoreBoard>,
     mut bases: ResMut<Bases>,
     mut order: ResMut<BattingOrder>,
@@ -97,6 +155,7 @@ pub(super) fn resolve_live_play(
                     &bases,
                     score.outs,
                     play.runners_going(),
+                    play.runner_orders().lead,
                     &field,
                     &rules_res.with_arm(arm),
                 );
@@ -129,7 +188,6 @@ pub(super) fn resolve_live_play(
                 landed_secs,
                 arm,
             } => {
-                let call = rules::runner_call_from_aim(intents.get(score.batting_team()).aim);
                 let outcome = rules::resolve_thrown(
                     pos,
                     race_time,
@@ -138,7 +196,7 @@ pub(super) fn resolve_live_play(
                     &bases,
                     play.runners_going(),
                     score.outs,
-                    call,
+                    play.runner_orders(),
                     &field,
                     &rules_res.with_arm(arm),
                 );

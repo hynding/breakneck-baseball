@@ -17,6 +17,7 @@ fn snap(time: f32, phase: CoachPhase) -> CoachSnapshot {
         ball: None,
         contact: None,
         chaser: None,
+        chaser_steered: false,
         covers: Vec::new(),
         holding_since: None,
         fielders: Vec::new(),

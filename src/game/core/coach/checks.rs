@@ -192,6 +192,10 @@ impl Coach {
         let (Some(chaser), Some(ball)) = (s.chaser, &s.ball) else {
             return;
         };
+        if s.chaser_steered {
+            self.play.intercept_bad_since = None;
+            return;
+        }
         let Some(fielder) = s.fielders.iter().find(|f| f.index == chaser) else {
             return;
         };

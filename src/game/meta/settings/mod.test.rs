@@ -163,6 +163,12 @@ fn legacy_store_without_trail_fields_loads_with_defaults() {
         Difficulty::Normal,
         "difficulty defaults to Normal"
     );
+    assert_eq!(
+        s.fielding,
+        FieldingControl::Assisted,
+        "a store from before the option keeps the assisted defense"
+    );
+    assert_eq!(s.running, RunningControl::Assisted);
     assert_eq!(s.batting_style[0], BattingStyle::SwingMeter);
     assert!((s.volume - 0.5).abs() < 1e-6);
 }

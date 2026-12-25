@@ -13,6 +13,7 @@ use crate::game::settings::PitchTrailStyle;
 
 mod ball_read;
 mod budget;
+mod control_ring;
 mod moments;
 mod particles;
 mod rain;
@@ -73,6 +74,7 @@ impl Plugin for FxPlugin {
                 (
                     build_fx_assets,
                     ball_read::spawn_ball_readability,
+                    control_ring::spawn_control_ring,
                     spawn_landing_ring,
                     spawn_ball_halo,
                     rain::spawn_rain,
@@ -94,6 +96,7 @@ impl Plugin for FxPlugin {
                     tick_trail,
                     throw::stage_duel_throw,
                     rain::fall_rain,
+                    control_ring::follow_controlled_fielder,
                 )
                     .run_if(in_state(GameState::Playing)),
             )
