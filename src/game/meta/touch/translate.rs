@@ -129,6 +129,8 @@ pub fn read_touch(
     play: Res<Play>,
     controllers: Res<Controllers>,
     settings: Res<Settings>,
+    thumb_state: ThumbState,
+    mut thumb: ResMut<ThumbButtons>,
     mut pause_tap: ResMut<crate::game::subs::PauseTapped>,
     mut gestures: ResMut<TouchGestures>,
     mut out: ResMut<TouchIntent>,
@@ -138,6 +140,7 @@ pub fn read_touch(
     // future early return would leave last frame's intent latched in the
     // resource, this module's proven ghost-input class. `set_if_neq`: a
     // touch-free frame (every frame, on a desktop) never dirties it.
+    let mut buttons = Vec::new();
     let next: TeamIntent = 'compute: {
         let mut next = TeamIntent::default();
         let scheme = settings.touch_scheme;
@@ -286,6 +289,14 @@ pub fn read_touch(
             &mut pause_tap,
         );
 
+        // The thumb buttons next, for the same reason: a finger on one is
+        // that button's and nothing else's.
+        if pause_live {
+            buttons = thumb_state.buttons(size, &play, batting, &settings);
+        }
+        press_thumb_buttons(&buttons, &thumb_state, &touches, &mut gestures, &mut next);
+        let button_aim = Some(next.aim).filter(|a| *a != Vec2::ZERO);
+
         // The four passes, in the order a finger moves through them: claimed,
         // then read by whichever control owns it, then inherited when its
         // owner lifts.
@@ -294,13 +305,62 @@ pub fn read_touch(
         drive_primary(&frame, &touches, &mut gestures, &mut next, tap_aimed);
         adopt_orphan_stick(&frame, &touches, &mut gestures);
 
+        // A throw button names its base: a stick still held doesn't move it.
+        if let Some(aim) = button_aim {
+            next.aim = aim;
+        }
+
         // The virtual stick is about a thumb's width across (47 px on a 390 px
         // phone): nobody holds a partial deflection on it, so its aim is read
         // like a key's (play test 2026-12-18: 2 touch sliders, 2 hit batsmen).
         next.digital_aim = next.aim != Vec2::ZERO;
         next
     };
+    thumb.set_if_neq(ThumbButtons(buttons));
     out.set_if_neq(TouchIntent(next));
+}
+
+/// Presses the thumb buttons: every touchdown on one is bound to it (see
+/// [`bind_chrome_finger`]) and does what it says. A throw button is held as
+/// well as pressed, so a manual throw can be wound up on it.
+fn press_thumb_buttons(
+    buttons: &[ThumbButton],
+    state: &ThumbState,
+    touches: &Touches,
+    gestures: &mut TouchGestures,
+    next: &mut TeamIntent,
+) {
+    for touch in touches.iter_just_pressed() {
+        if gestures.is_chrome_finger(touch.id()) {
+            continue;
+        }
+        let Some(button) = buttons.iter().find(|b| b.contains(touch.position())) else {
+            continue;
+        };
+        gestures.bind_chrome_finger(touch.id());
+        match button.action {
+            ThumbAction::Steal | ThumbAction::Pickoff | ThumbAction::Send => next.secondary = true,
+            ThumbAction::Bunt
+            | ThumbAction::Walk
+            | ThumbAction::Hold
+            | ThumbAction::Switch
+            | ThumbAction::Cutoff => next.tactic = true,
+            ThumbAction::Dive => next.action = true,
+            ThumbAction::Throw(base) => {
+                next.action = true;
+                next.aim = state.aim_at(base);
+                gestures.throwing = Some((touch.id(), base));
+            }
+        }
+    }
+    if let Some((id, base)) = gestures.throwing {
+        if touches.get_pressed(id).is_some() {
+            next.action_held = true;
+            next.aim = state.aim_at(base);
+        } else {
+            gestures.throwing = None;
+        }
+    }
 }
 
 /// Everything this frame's passes read and none of them change: the window
@@ -369,7 +429,7 @@ fn claim_new_fingers(
     let mut tap_aimed = false;
     // ── Claim new fingers ────────────────────────────────────────────────
     for touch in touches.iter_just_pressed() {
-        if f.chrome_claims(touch.position()) {
+        if f.chrome_claims(touch.position()) || gestures.is_chrome_finger(touch.id()) {
             continue;
         }
         if f.zone_pad_at_bat {

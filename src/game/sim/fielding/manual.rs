@@ -371,7 +371,8 @@ impl Charge {
         now: f32,
         up_at: f32,
     ) -> Option<(Vec2, f32)> {
-        if charge.is_none() && intent.action {
+        let pressed = charge.is_none() && intent.action;
+        if pressed {
             *charge = Some(Charge {
                 since: now.max(up_at),
                 aim: Vec2::ZERO,
@@ -380,7 +381,9 @@ impl Charge {
         }
         let c = charge.as_mut()?;
         if c.released.is_none() {
-            if intent.aim.length() >= rules::AIM_DEADZONE {
+            // (Not on the way out: a thumb coming off the button is off the
+            // stick too, or already steering again.)
+            if (pressed || intent.action_held) && intent.aim.length() >= rules::AIM_DEADZONE {
                 c.aim = intent.aim;
             }
             let held = (now - c.since).max(0.0);

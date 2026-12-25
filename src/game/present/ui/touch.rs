@@ -13,6 +13,7 @@ use bevy::window::PrimaryWindow;
 use crate::game::flow::Phase;
 use crate::game::settings::{Settings, TouchScheme};
 use crate::game::theme::Theme;
+use crate::game::touch::{MAX_THUMB_BUTTONS, ThumbButton, ThumbButtons};
 use crate::game::{GameplayEntity, ScoreBoard};
 
 use super::hidden_tint;
@@ -33,6 +34,9 @@ pub(super) enum TouchChrome {
     /// The pause button (right edge) — the touch path to the pause board,
     /// which is otherwise Esc/P/Start only.
     PauseButton,
+    /// One of the thumb buttons (`touch::ThumbButtons`), by its place in
+    /// the list: a fixed pool, painted as whatever is up.
+    Thumb(usize),
 }
 
 /// Which chrome text an entity is (same shape as [`TouchChrome`]).
@@ -44,6 +48,8 @@ pub(super) enum TouchLabel {
     Hint,
     /// The pause button's label.
     Pause,
+    /// A thumb button's label.
+    Thumb(usize),
 }
 
 /// Marker for the pause Button's `Interaction` query (`tap_pause`).
@@ -75,6 +81,7 @@ pub(super) struct LastPainted {
     ui_scale: f32,
     shown: Option<(bool, bool)>,
     line: &'static str,
+    thumbs: Vec<ThumbButton>,
 }
 
 /// Where unpainted chrome parks: far enough off-screen to be unhittable at
@@ -151,6 +158,19 @@ pub(super) fn spawn_touch_overlay(mut commands: Commands, theme: Res<Theme>) {
                     },
                     TextColor(ui.text_primary),
                 ));
+            for i in 0..MAX_THUMB_BUTTONS {
+                root.spawn((TouchChrome::Thumb(i), region(Val::Percent(50.0), true)))
+                    .with_child((
+                        TouchLabel::Thumb(i),
+                        Text::new(""),
+                        TextFont {
+                            font_size: 15.0,
+                            ..default()
+                        },
+                        TextLayout::new_with_justify(Justify::Center),
+                        TextColor(ui.text_primary),
+                    ));
+            }
             root.spawn((
                 // Marked like the settings card: a hidden-tinted container
                 // no paint system ever re-touches (only its Text child is)
@@ -247,15 +267,15 @@ fn hint_line(
         // no line advertising a drag that does nothing.
         return match (batting, live_hands) {
             (_, false) => "",
-            (true, true) => "BALL IS LIVE - DRAG DOWN TO SEND RUNNERS, UP TO HOLD",
-            (false, true) => "BALL IS LIVE - DRAG STEERS THE CHASER - SECOND FINGER THROWS",
+            (true, true) => "BALL IS LIVE - DRAG DOWN TO SEND THE BATTER, UP TO HOLD",
+            (false, true) => "BALL IS LIVE - DRAG RUNS THE FIELDER",
         };
     }
     if !phase.pre_contact() {
         return "";
     }
     if !batting {
-        return "TOUCH: DRAG TO AIM - SECOND FINGER PITCHES / THROWS";
+        return "TOUCH: DRAG TO AIM - SECOND FINGER PITCHES";
     }
     match scheme {
         // No "(G)" here: this line renders only during gameplay, where G
@@ -362,10 +382,55 @@ fn card_rect(
 /// border, or the scoreboard card, with some slack.
 const CLUSTER_H_PX: f32 = 130.0;
 
+/// Where the bottom HUD cards go for a touch player who isn't batting with
+/// the Zone Pad: the AT BAT card stays in its corner, and the scoreboard
+/// leaves the other one to the thumb buttons — beside them where the screen
+/// is wide enough, otherwise above.
+pub(super) fn thumb_insets(size: Vec2, scale: f32) -> CornerInsets {
+    let scale = scale.max(1e-3);
+    let zone = crate::game::touch::thumb_zone_rect(size);
+    let pause = crate::game::touch::pause_button_rect(size);
+    let beside = (size.x - zone.min.x) / scale + DODGE_GAP_PX;
+    let above = (size.y - zone.min.y) / scale + DODGE_GAP_PX;
+    let left_of_pause = (size.x - pause.min.x) / scale + DODGE_GAP_PX;
+    let [left, low, right, low_right] = RESTING_INSETS;
+    let at_bat = card_rect(size, scale, left, low, AT_BAT_W_PX, AT_BAT_H_PX, true);
+    let candidates = [(beside, low_right), (right, above), (left_of_pause, above)];
+    let (right, low_right) = first_clear(size, scale, &candidates, &[zone, pause, at_bat]);
+    [left, low, right, low_right]
+}
+
+/// The first of `candidates` (right, bottom insets in UI px) that puts the
+/// corner cluster on the screen and clear of every one of `obstacles`; the
+/// last when none does.
+fn first_clear(
+    size: Vec2,
+    scale: f32,
+    candidates: &[(f32, f32)],
+    obstacles: &[Rect],
+) -> (f32, f32) {
+    candidates
+        .iter()
+        .copied()
+        .find(|&(right, bottom)| {
+            let r = card_rect(
+                size,
+                scale,
+                right,
+                bottom,
+                CLUSTER_W_PX,
+                CLUSTER_H_PX,
+                false,
+            );
+            obstacles.iter().all(|o| o.intersect(r).is_empty()) && r.min.x >= 0.0 && r.min.y >= 0.0
+        })
+        .unwrap_or(candidates[candidates.len() - 1])
+}
+
 /// Where the bottom HUD cards go while the Zone Pad shows, for a window of
 /// `size` logical pixels at UI scale `scale`: the pad fills the
-/// bottom-left corner and the SWING button the bottom-right, right where
-/// the AT BAT card and the scoreboard sit. When the gap between the two
+/// bottom-left corner and the SWING button and thumb buttons the
+/// bottom-right, right where the AT BAT card and the scoreboard sit. When the gap between the two
 /// controls holds both cards (a landscape phone) they slide inward beside
 /// the controls, keeping the field above clear; otherwise (portrait, or a
 /// tablet whose controls are big for its width) they lift above the pad's
@@ -373,27 +438,27 @@ const CLUSTER_H_PX: f32 = 130.0;
 pub(super) fn dodge_insets(size: Vec2, scale: f32) -> CornerInsets {
     let scale = scale.max(1e-3);
     let pad = crate::game::touch::pad_rect(size);
-    let swing = crate::game::touch::swing_button_rect(size);
-    let room = (swing.min.x - pad.max.x) / scale - 3.0 * DODGE_GAP_PX;
+    let thumbs = crate::game::touch::thumb_zone_rect(size);
+    let room = (thumbs.min.x - pad.max.x) / scale - 3.0 * DODGE_GAP_PX;
     if room >= AT_BAT_W_PX + CLUSTER_W_PX {
         [
             pad.max.x / scale + DODGE_GAP_PX,
             RESTING_INSETS[1],
-            (size.x - swing.min.x) / scale + DODGE_GAP_PX,
+            (size.x - thumbs.min.x) / scale + DODGE_GAP_PX,
             RESTING_INSETS[3],
         ]
     } else {
         // The AT BAT card lifts over the pad. The cluster takes the first
-        // spot that clears every control and the card: over the SWING
-        // button in its corner (which keeps it under the pause button
+        // spot that clears every control and the card: over the thumb
+        // buttons in its corner (which keeps it under the pause button
         // where the screen is wide enough), stepped left of the pause
         // button, then stacked above the AT BAT card (a portrait phone,
         // where the two side by side would reach over the pad).
         let over_pad = (size.y - pad.min.y) / scale + DODGE_GAP_PX;
-        let over_swing = (size.y - swing.min.y) / scale + DODGE_GAP_PX;
+        let over_thumbs = (size.y - thumbs.min.y) / scale + DODGE_GAP_PX;
         let pause = crate::game::touch::pause_button_rect(size);
         let left_of_pause = (size.x - pause.min.x) / scale + DODGE_GAP_PX;
-        let stacked = over_pad + AT_BAT_H_PX + DODGE_GAP_PX;
+        let stacked = (over_pad + AT_BAT_H_PX + DODGE_GAP_PX).max(over_thumbs);
         let at_bat = card_rect(
             size,
             scale,
@@ -404,39 +469,19 @@ pub(super) fn dodge_insets(size: Vec2, scale: f32) -> CornerInsets {
             true,
         );
         let candidates = [
-            (RESTING_INSETS[2], over_swing),
-            (left_of_pause, over_swing),
+            (RESTING_INSETS[2], over_thumbs),
+            (left_of_pause, over_thumbs),
             (RESTING_INSETS[2], stacked),
             (left_of_pause, stacked),
         ];
-        let clear = |&(right, bottom): &(f32, f32)| {
-            let r = card_rect(
-                size,
-                scale,
-                right,
-                bottom,
-                CLUSTER_W_PX,
-                CLUSTER_H_PX,
-                false,
-            );
-            [pad, swing, pause, at_bat]
-                .iter()
-                .all(|o| o.intersect(r).is_empty())
-                && r.min.x >= 0.0
-                && r.min.y >= 0.0
-        };
-        let (right, bottom) = candidates
-            .iter()
-            .copied()
-            .find(|c| clear(c))
-            .unwrap_or(candidates[3]);
+        let (right, bottom) = first_clear(size, scale, &candidates, &[pad, thumbs, pause, at_bat]);
         [RESTING_INSETS[0], over_pad, right, bottom]
     }
 }
 
-/// Moves the bottom HUD cards clear of the Zone Pad and SWING button while
-/// the touch player bats with the pad, and back to their corners for the
-/// other half. On a phone the cards sat
+/// Moves the bottom HUD cards clear of the touch controls: the thumb
+/// buttons' corner whenever touch is playing, and the Zone Pad too while the
+/// touch player bats with it. On a phone the cards sat
 /// right over both (portrait and landscape alike), so a thumb aiming at
 /// the pad landed on the batter's card. Only the painted roots' offsets
 /// change, and only when the target moved (the wasm UI rule; no per-frame
@@ -462,6 +507,8 @@ pub(super) fn dodge_zone_pad(
         && settings.touch_scheme == TouchScheme::ZonePad;
     let insets = if batting_with_pad {
         dodge_insets(window.size(), ui_scale.0)
+    } else if controllers.touch_team.is_some() {
+        thumb_insets(window.size(), ui_scale.0)
     } else {
         RESTING_INSETS
     };
@@ -496,6 +543,7 @@ pub(super) fn paint_touch_overlay(
     theme: Res<Theme>,
     ui_scale: Res<UiScale>,
     gestures: Res<crate::game::touch::TouchGestures>,
+    thumbs: Res<ThumbButtons>,
     mut last: Query<&mut LastPainted, With<TouchOverlay>>,
     mut regions: Query<(
         &TouchChrome,
@@ -548,6 +596,7 @@ pub(super) fn paint_touch_overlay(
         || last.ui_scale != ui_scale.0
         || last.shown != Some((show_zone_pad, show_pause))
         || last.line != line
+        || last.thumbs != thumbs.0
         || theme.is_changed())
     {
         return;
@@ -557,6 +606,7 @@ pub(super) fn paint_touch_overlay(
         ui_scale: ui_scale.0,
         shown: Some((show_zone_pad, show_pause)),
         line,
+        thumbs: thumbs.0.clone(),
     };
     let ui = &theme.ui;
     let hidden = (hidden_tint(ui.panel_bg), hidden_tint(ui.accent));
@@ -583,6 +633,14 @@ pub(super) fn paint_touch_overlay(
                 crate::game::touch::pause_button_rect(size),
                 show_pause.then(|| (ui.panel_bg.with_alpha(0.35), ui.accent.with_alpha(0.7))),
             ),
+            TouchChrome::Thumb(i) => match thumbs.0.get(*i) {
+                Some(button) => (
+                    button.rect,
+                    Some((ui.panel_bg.with_alpha(0.45), ui.accent.with_alpha(0.8))),
+                ),
+                // Shrunk to nothing out of the way, still painted.
+                None => (Rect::new(0.0, 0.0, 1.0, 1.0), None),
+            },
         };
         paint_region(
             &mut node,
@@ -610,6 +668,7 @@ pub(super) fn paint_touch_overlay(
                 }
             }
             TouchLabel::Hint => line,
+            TouchLabel::Thumb(i) => thumbs.0.get(*i).map_or("", |b| b.label),
         };
         super::set_text_if_neq(&mut text, want);
     }

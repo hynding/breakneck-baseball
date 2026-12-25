@@ -189,6 +189,18 @@ impl ActivePlay {
         self.by_hand = false;
     }
 
+    /// Whether a fielder has the ball with a throw to choose (not the tag-up
+    /// throw home, which goes on its own).
+    pub(crate) fn throw_is_open(&self) -> bool {
+        matches!(
+            self.state,
+            PlayState::Holding {
+                tag_throw: false,
+                ..
+            }
+        )
+    }
+
     /// Whether a player fielding by hand has the ball: no auto-throw is due.
     pub(crate) fn held_by_hand(&self) -> bool {
         self.by_hand && matches!(self.state, PlayState::Holding { .. })
