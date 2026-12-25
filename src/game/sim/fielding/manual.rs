@@ -461,7 +461,7 @@ pub(super) fn cutoff_man(
 /// The switch button with the ball in hand: throw it to the cutoff man, who
 /// then has it to throw on. The clock runs the whole way: his throw is
 /// raced from when he really has the ball.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn throw_to_cutoff(
     time: Res<Time>,
     play: Res<Play>,
