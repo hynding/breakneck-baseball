@@ -20,7 +20,7 @@
 use bevy::math::{Vec2, Vec3};
 
 use super::{
-    Bases, ContactClass, Outcome, OutKind, Runner, RunnerBreak, RunnerCall, TagUp, read_depth,
+    Bases, ContactClass, OutKind, Outcome, Runner, RunnerBreak, RunnerCall, TagUp, read_depth,
     runner_break,
 };
 use crate::game::ScoreBoard;
@@ -39,6 +39,8 @@ const TURN_BACK_SECS: f32 = 0.15;
 /// What turning round between bags costs a man at a run: seeing the throw,
 /// planting his foot, and getting up to speed again.
 const TURN_SECS: f32 = 0.5;
+/// Within this share of a leg of a bag he is only leading off it.
+const LEAD_FRAC: f32 = 0.2;
 /// From this far short of his bag (as a share of the leg) he decides
 /// whether to go on round it.
 const ROUND_FRAC: f32 = 0.3;
@@ -110,7 +112,7 @@ impl LiveRunner {
     }
 
     /// Where he is headed, in stations.
-    fn target(&self) -> f32 {
+    pub fn target(&self) -> f32 {
         self.reading
             .map_or(self.goal as f32, |off| self.origin_station() as f32 + off)
     }
@@ -141,7 +143,10 @@ impl BallEta {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveCall {
     /// A runner is out at (or on the way to) this station.
-    Out { station: usize, how: LiveOut },
+    Out {
+        station: usize,
+        how: LiveOut,
+    },
     Scored,
 }
 
@@ -190,11 +195,9 @@ impl LiveResult {
             (Some(_), Some((station, _))) => Outcome::DoublePlay {
                 out_base: bag(station),
             },
-            (Some(LiveOut::Tag), None) if self.batter > 0 => {
-                Outcome::Out(OutKind::Stretching {
-                    advanced: self.batter as u32,
-                })
-            }
+            (Some(LiveOut::Tag), None) if self.batter > 0 => Outcome::Out(OutKind::Stretching {
+                advanced: self.batter as u32,
+            }),
             (Some(_), None) => Outcome::Out(OutKind::Ground),
             (None, Some((station, LiveOut::Force))) => Outcome::FieldersChoice {
                 out_base: bag(station),
@@ -411,6 +414,7 @@ impl LiveRun {
             r.reading = None;
             r.ordered = None;
             r.goal = bag;
+            r.touched = bag;
             r.owes_touch = (r.at - bag as f32).abs() > 0.02;
         }
         let batter = self.runners.len() - 1;
@@ -421,8 +425,8 @@ impl LiveRun {
         let r = &mut self.runners[i];
         // Out before he reached first, or on a force: no run counts if it
         // is the third out (OBR 5.08(a)).
-        self.last_out_forced =
-            matches!(how, LiveOut::Force | LiveOut::Caught) || (r.origin.is_none() && r.touched == 0);
+        self.last_out_forced = matches!(how, LiveOut::Force | LiveOut::Caught)
+            || (r.origin.is_none() && r.touched == 0);
         r.fate = Fate::Out;
         r.reading = None;
         self.outs += 1;
@@ -443,7 +447,10 @@ impl LiveRun {
         if self.side_retired() && self.last_out_forced {
             return 0;
         }
-        self.runners.iter().filter(|r| r.fate == Fate::Scored).count() as u32
+        self.runners
+            .iter()
+            .filter(|r| r.fate == Fate::Scored)
+            .count() as u32
     }
 
     /// A player's call. `toward` is the station the stick points at: the
@@ -457,7 +464,9 @@ impl LiveRun {
         let pick = match (call, toward) {
             (RunnerCall::Neutral, _) => None,
             (RunnerCall::Send, None) => runners.iter().position(|r| live(r) && r.goal < home),
-            (RunnerCall::Send, Some(st)) => runners.iter().position(|r| live(r) && r.at < st as f32),
+            (RunnerCall::Send, Some(st)) => {
+                runners.iter().position(|r| live(r) && r.at < st as f32)
+            }
             (_, None) => runners.iter().position(|r| live(r) && r.touched > 0),
             (_, Some(st)) => runners
                 .iter()
@@ -634,9 +643,10 @@ impl LiveRun {
         let target = r.target();
         let way = target - r.at;
         if way * r.heading < 0.0 {
-            // He turns round, and between bags that costs him a step.
+            // He turns round, and out between bags, at a run, that costs him
+            // a step (off a lead it doesn't).
             r.heading = way.signum();
-            if (r.at - r.at.round()).abs() > 0.05 {
+            if (r.at - r.at.round()).abs() > LEAD_FRAC {
                 r.wait = TURN_SECS;
                 return false;
             }
@@ -745,14 +755,13 @@ impl LiveRun {
         }
     }
 
-    /// What the man with the ball at `holder` should do with it.
-    /// `throw_speed` and `run_speed` are his own; `cover_secs` is how long
+    /// What the man with the ball should do with it. `ball` is him, his arm
+    /// and his release; `run_speed` is his own; `cover_secs` is how long
     /// until someone is on a bag to take a throw (infinite when nobody is
     /// coming).
     pub fn defense_play(
         &self,
-        holder: Vec3,
-        throw_speed: f32,
+        ball: &BallEta,
         run_speed: f32,
         cover_secs: impl Fn(usize) -> f32,
         field: &FieldSpec,
@@ -760,15 +769,15 @@ impl LiveRun {
     ) -> DefensePlay {
         let run_secs = |r: &LiveRunner, station: usize| {
             r.wait.max(0.0)
-                + path_len(r.at, station as f32, field)
-                    / (r.who.speed_factor() * pace.runner_speed)
+                + path_len(r.at, station as f32, field) / (r.who.speed_factor() * pace.runner_speed)
         };
+        let holder = ball.from;
         // The quicker way to get the ball to a station: on foot, or thrown.
         let get_there = |station: usize| {
             let bag = station_pos(station, field);
             let d = flat(holder, bag);
             let on_foot = (d - BAG_TOUCH_M).max(0.0) / run_speed;
-            let thrown = (d / throw_speed).max(cover_secs(station - 1));
+            let thrown = ball.at(bag).max(cover_secs(station - 1));
             if on_foot <= thrown {
                 (on_foot, DefensePlay::RunTo(bag))
             } else {
@@ -832,12 +841,7 @@ impl LiveRun {
 
 /// Puts a finished live play on the board: the runs, who is on base, and the
 /// outs (which end the half once there are enough).
-pub fn apply_live(
-    score: &mut ScoreBoard,
-    bases: &mut Bases,
-    rules: &Ruleset,
-    result: &LiveResult,
-) {
+pub fn apply_live(score: &mut ScoreBoard, bases: &mut Bases, rules: &Ruleset, result: &LiveResult) {
     score.add_runs(result.runs);
     super::reset_count(score);
     for (bag, who) in result.bases.iter().enumerate() {

@@ -46,7 +46,8 @@ pub(super) fn latch_runner_orders(
     settings: Option<Res<Settings>>,
     mut banner: MessageWriter<PlayBanner>,
 ) {
-    if play.phase != Phase::InPlay || play.resolved {
+    // (Live runners take their orders one by one: `basepaths`.)
+    if play.phase != Phase::InPlay || play.resolved || play.live.run.is_some() {
         return;
     }
     let team = score.batting_team();
@@ -121,6 +122,32 @@ pub(super) fn resolve_live_play(
 ) {
     if play.phase != Phase::InPlay {
         events.clear();
+        return;
+    }
+    // Live runners: the play isn't called off a report, except that a ball
+    // down foul is a foul.
+    if play.live.run.is_some() {
+        let foul = events
+            .read()
+            .any(|ev| matches!(*ev, LiveBallEvent::Landed { pos } if !rules::is_fair(pos, &field)));
+        if !foul
+            || !play
+                .live
+                .run
+                .as_ref()
+                .is_some_and(rules::LiveRun::in_the_air)
+        {
+            return;
+        }
+        play.live.run = None;
+        call_foul(
+            &mut play,
+            &rules_res,
+            &mut score,
+            &mut bases,
+            &mut order,
+            &mut banner,
+        );
         return;
     }
     // A decided throw still in the air: the umpire's call is made, but the
@@ -238,33 +265,53 @@ pub(super) fn resolve_live_play(
         return;
     };
 
+    let Some(outcome) = resolved else {
+        call_foul(
+            &mut play,
+            &rules_res,
+            &mut score,
+            &mut bases,
+            &mut order,
+            &mut banner,
+        );
+        return;
+    };
     let batter = score.batting_team();
     let going = play.duel.armed;
-    let outcome = resolved.unwrap_or(Outcome::Foul);
-    // A bunt rolled foul with two strikes is strike three (per
-    // docs/BASEBALL.md, "Bunts and intentional walks").
-    if outcome == Outcome::Foul
-        && play.live.bunted
-        && score.strikes + 1 >= rules_res.counts.strikes_per_out
-    {
-        let call =
-            Umpire::new(&mut score, &mut bases, &rules_res, &mut banner).add_strike(true, false);
-        play.pitch.last_strike_call = Some(call);
-        order.advance(batter);
-        play.live.last_outcome = Some(outcome);
-        end_pitch(&mut play, &rules_res.pace, ResultBeat::Strikeout);
-        return;
-    }
     Umpire::new(&mut score, &mut bases, &rules_res, &mut banner).resolve_contact(
         outcome,
         going,
         play.live.bunted,
     );
-    if outcome != Outcome::Foul {
-        order.advance(batter);
-    }
+    order.advance(batter);
     play.live.last_outcome = Some(outcome);
     end_pitch(&mut play, &rules_res.pace, beat_for(outcome));
+}
+
+/// The ball came down foul: a strike, or strike three on a bunt.
+fn call_foul(
+    play: &mut Play,
+    rules_res: &Ruleset,
+    score: &mut ScoreBoard,
+    bases: &mut Bases,
+    order: &mut BattingOrder,
+    banner: &mut MessageWriter<PlayBanner>,
+) {
+    let batter = score.batting_team();
+    let last_strike = score.strikes + 1 >= rules_res.counts.strikes_per_out;
+    let mut umpire = Umpire::new(score, bases, rules_res, banner);
+    // A bunt rolled foul with two strikes is strike three (per
+    // docs/BASEBALL.md, "Bunts and intentional walks").
+    let beat = if play.live.bunted && last_strike {
+        play.pitch.last_strike_call = Some(umpire.add_strike(true, false));
+        order.advance(batter);
+        ResultBeat::Strikeout
+    } else {
+        umpire.resolve_contact(Outcome::Foul, play.duel.armed, play.live.bunted);
+        ResultBeat::Foul
+    };
+    play.live.last_outcome = Some(Outcome::Foul);
+    end_pitch(play, &rules_res.pace, beat);
 }
 
 /// A batted ball's call lands in the foul beat or the live-play beat.

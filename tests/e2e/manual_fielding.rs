@@ -27,7 +27,8 @@ use breakneck_baseball::game::fielding::ControlledFielder;
 use breakneck_baseball::game::flow::{LiveBallEvent, Phase, Play, PlayBanner, bat_arrival_z};
 use breakneck_baseball::game::input::{Intents, TeamIntent};
 use breakneck_baseball::game::player::Fielder;
-use breakneck_baseball::game::rules::{Outcome, RunnerCall};
+use breakneck_baseball::game::rules::{Fate, LiveOut, LiveRun, Outcome, RunnerCall};
+use breakneck_baseball::game::scenario::{Scenario, apply_to_world};
 use breakneck_baseball::game::settings::{FieldingControl, RunningControl, Settings};
 use breakneck_baseball::game::variant::VariantId;
 use breakneck_baseball::game::{GameState, ScoreBoard};
@@ -45,6 +46,10 @@ struct Thumbs {
     steer: Vec2,
     /// Offense: press the running-game button on this live-ball frame.
     send_at: Option<u32>,
+    /// Offense: press it once the defense has an out.
+    send_after_an_out: bool,
+    /// Defense: no pitch yet.
+    hold_the_pitch: bool,
     /// Defense: exactly this for one live-ball frame.
     once: Option<TeamIntent>,
     /// Defense: exactly this until it is taken away.
@@ -99,7 +104,7 @@ fn drive(
     match play.phase {
         Phase::PrePitch => {
             frames.0 = 0;
-            intents.get_mut(fielding).action = true;
+            intents.get_mut(fielding).action = !thumbs.hold_the_pitch;
         }
         Phase::Pitch => {
             if let Ok((t, v)) = ball.single() {
@@ -272,10 +277,9 @@ fn manual_running_holds_until_sent_and_auto_ignores_the_buttons() {
     );
     to_live_ball(&mut manual);
     manual.update();
-    assert_eq!(
-        manual.world().resource::<Play>().runner_orders().lead,
-        RunnerCall::Hold,
-        "Manual: nobody takes an extra base unless sent"
+    assert!(
+        manual.world().resource::<Play>().live_run().is_some(),
+        "Manual: the runners are the player's, live"
     );
 
     let mut auto = app_with(
@@ -481,15 +485,14 @@ fn a_throw_held_too_long_gets_away() {
     let (mut app, _) = manual_holder(Vec3::new(8.0, 0.0, 36.0));
     wind_up_and_throw(&mut app, Vec2::X, 0.75);
     assert!(matches!(throws(&app), [(0, _, true)]), "{:?}", throws(&app));
-    run_until(&mut app, 3_000, |app| {
-        app.world().resource::<Play>().phase != Phase::InPlay
+    // It is loose now, and nobody chases it for him: the batter is safe.
+    let safe = run_until(&mut app, 6_000, |app| {
+        let play = app.world().resource::<Play>();
+        let run = play.live_run().expect("a manual defense plays it live");
+        assert!(run.error);
+        run.runners.last().is_some_and(|batter| batter.touched >= 1)
     });
-    let call = app.world().resource::<Play>().last_outcome();
-    assert!(
-        matches!(call, Some(Outcome::ThrowingError | Outcome::Hit(_))),
-        "nobody is out on a throw that got away: {call:?} in {:?}",
-        app.world().resource::<Play>().phase
-    );
+    assert!(safe.is_some(), "nobody is out on a throw that got away");
 }
 
 #[test]
@@ -529,4 +532,109 @@ fn the_switch_button_hits_the_cutoff_man() {
         app.world().resource::<Play>().phase
     );
     assert!(throws(&app).is_empty(), "a relay is not the play's throw");
+}
+
+/// A live play with `bases` occupied and the ball on the ground in front of
+/// the man chasing it, who is at `at`. Nobody touches the defense's stick, so
+/// it plays the ball itself. Returns the finished run.
+fn on_the_ground(bases: [bool; 3], at: Vec3, thumbs: Thumbs) -> LiveRun {
+    let mut app = app_with(
+        FieldingControl::Assisted,
+        RunningControl::Manual,
+        Thumbs {
+            hold_the_pitch: true,
+            ..thumbs
+        },
+    );
+    let set = Scenario {
+        bases: bases.to_vec(),
+        ..default()
+    };
+    apply_to_world(app.world_mut(), &set).expect("the ball is dead");
+    // (The men on base get there first.)
+    let start = app.world().resource::<Time>().elapsed_secs();
+    run_until(&mut app, 3_000, |app| {
+        app.world().resource::<Time>().elapsed_secs() > start + 5.0
+    });
+    app.world_mut().resource_mut::<Thumbs>().hold_the_pitch = false;
+    to_live_ball(&mut app);
+    run_until(&mut app, 10, |app| controlled(app).is_some());
+    let man = controlled(&app).unwrap();
+    let y = where_is(&app, man).y;
+    app.world_mut()
+        .get_mut::<Transform>(man)
+        .unwrap()
+        .translation = Vec3::new(at.x, y, at.z);
+    place_ball(&mut app, Vec3::new(at.x, 0.1, at.z - 4.0), Vec3::NEG_Y);
+    app.update();
+    place_ball(&mut app, Vec3::new(at.x, 0.1, at.z - 4.0), Vec3::Z * 9.0);
+    let start = app.world().resource::<Time>().elapsed_secs();
+    let mut sent = false;
+    let over = run_until(&mut app, 12_000, |app| {
+        let out = app
+            .world()
+            .resource::<Play>()
+            .live_run()
+            .is_some_and(|run| run.runners.iter().any(|r| r.fate == Fate::Out));
+        if thumbs.send_after_an_out && out && !sent {
+            sent = true;
+            let next = app.world().resource::<LiveFrames>().0 + 1;
+            app.world_mut().resource_mut::<Thumbs>().send_at = Some(next);
+        }
+        app.world().resource::<Play>().phase == Phase::Result
+    });
+    assert!(over.is_some(), "the play never ended");
+    let secs = app.world().resource::<Time>().elapsed_secs() - start;
+    let run = app.world().resource::<Play>().live_run().unwrap().clone();
+    println!(
+        "{secs:.1}s {:?} {:?}",
+        run.result(),
+        app.world().resource::<Banners>().0
+    );
+    assert!(secs < 20.0, "{secs} s");
+    run
+}
+
+#[test]
+fn a_grounder_with_a_man_on_first_is_two() {
+    let short = Vec3::new(9.0, 0.0, 36.0);
+    let result = on_the_ground([true, false, false], short, Thumbs::default());
+    let result = result.result();
+    assert!(result.outs >= 1, "{result:?}");
+    assert!(matches!(result.runner_out, Some((2, LiveOut::Force))));
+}
+
+#[test]
+fn a_runner_sent_into_the_ball_is_tagged() {
+    // They get the batter at first, and only then is the man on second told
+    // to go: the ball is across the infield long before he is.
+    let run = on_the_ground(
+        [false, true, false],
+        Vec3::new(9.0, 0.0, 36.0),
+        Thumbs {
+            send_after_an_out: true,
+            ..default()
+        },
+    );
+    let result = run.result();
+    assert_eq!(result.batter_out, Some(LiveOut::Force), "{result:?}");
+    assert!(
+        matches!(result.runner_out, Some((3, LiveOut::Tag))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_runner_sent_on_a_ball_to_the_deep_makes_it() {
+    let run = on_the_ground(
+        [false, true, false],
+        Vec3::new(35.0, 0.0, 95.0),
+        Thumbs {
+            send_at: Some(4),
+            ..default()
+        },
+    );
+    let result = run.result();
+    assert_eq!(result.outs, 0, "{result:?}");
+    assert!(result.bases[2].is_some() || result.runs == 1, "{result:?}");
 }

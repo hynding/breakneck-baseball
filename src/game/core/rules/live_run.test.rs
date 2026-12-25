@@ -181,6 +181,20 @@ fn a_caught_ball_sends_them_back_and_the_bag_doubles_them_off() {
 }
 
 #[test]
+fn a_bag_touched_before_the_catch_doesnt_count() {
+    // Two out in a four-out half, so he ran on contact and is past second
+    // when it is caught.
+    let p = park();
+    let mut run = p.run(&[0], 2, ContactClass::CatchableFly);
+    run.outs_per_half = 4;
+    p.play(&mut run, loose(9.0), READS, 5.0);
+    assert_eq!(run.runners[0].touched, 2);
+    run.catch();
+    p.play(&mut run, loose(1.0), READS, 6.0);
+    assert_eq!(run.result().bases.iter().position(|b| b.is_some()), Some(0));
+}
+
+#[test]
 fn he_tags_up_on_a_deep_fly_only_if_he_beats_the_throw() {
     let p = park();
     for (depth, scores) in [(110.0, true), (35.0, false)] {
@@ -310,7 +324,11 @@ fn run_him_down(start: f32, mut has: usize) {
         let ball = LiveBall {
             eta: BallEta {
                 from: men[has],
-                secs: flight.max(0.0),
+                secs: if holding {
+                    pace.relay_transfer_secs
+                } else {
+                    flight
+                },
                 speed: pace.throw_speed,
             },
             held: holding.then_some(men[has]),
@@ -320,8 +338,11 @@ fn run_him_down(start: f32, mut has: usize) {
         let mut to = [p.field.bag(1), p.field.bag(2)];
         if holding {
             let play = run.defense_play(
-                men[has],
-                pace.throw_speed,
+                &BallEta {
+                    from: men[has],
+                    secs: pace.relay_transfer_secs,
+                    speed: pace.throw_speed,
+                },
                 pace.fielder_speed,
                 |b| match b {
                     1 | 2 => {
@@ -340,7 +361,8 @@ fn run_him_down(start: f32, mut has: usize) {
             match play {
                 DefensePlay::RunTo(there) => to[has] = there,
                 DefensePlay::Throw(b) => {
-                    flight = flat(men[has], p.field.bag(b)) / pace.throw_speed;
+                    flight = pace.relay_transfer_secs
+                        + flat(men[has], p.field.bag(b)) / pace.throw_speed;
                     has = b - 1;
                     throws += 1;
                 }
@@ -352,8 +374,14 @@ fn run_him_down(start: f32, mut has: usize) {
             *man += way.clamp_length_max(pace.fielder_speed * DT);
         }
     }
-    assert!(run.is_over(), "still going after {secs} s and {throws} throws");
-    assert!(secs < 12.0, "from {start}, {has}: {secs} s, {throws} throws");
+    assert!(
+        run.is_over(),
+        "still going after {secs} s and {throws} throws"
+    );
+    assert!(
+        secs < 12.0,
+        "from {start}, {has}: {secs} s, {throws} throws"
+    );
     assert!(throws <= 5, "from {start}, {has}: {throws} throws");
 }
 

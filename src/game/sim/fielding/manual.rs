@@ -311,7 +311,7 @@ pub(super) fn steer_holder(
     field: Res<FieldSpec>,
     ruleset: Res<Ruleset>,
     active: Res<ActivePlay>,
-    mut fielders: Query<(&Transform, &mut MoveIntent), With<Fielder>>,
+    mut fielders: Query<(&Transform, &mut MoveIntent), Or<(With<Fielder>, With<Pitcher>)>>,
     grades: Query<&FielderGrades>,
 ) {
     let PlayState::Holding {
@@ -530,6 +530,7 @@ pub(super) fn throw_to_cutoff(
     };
     active.possessor = None;
     active.charge = None;
+    active.relayed = true;
 }
 
 /// The cutoff man has it: he holds it like anyone who fielded it, on the
@@ -539,7 +540,8 @@ pub(super) fn receive_cutoff(
     play: Res<Play>,
     mut active: ResMut<ActivePlay>,
     mut ball_q: Query<(Entity, &mut Transform, &mut Velocity), With<Baseball>>,
-    fielders: Query<&Transform, (With<Fielder>, Without<Baseball>)>,
+    fielders: FielderSpots,
+    mut reports: MessageWriter<LiveBallEvent>,
     mut commands: Commands,
 ) {
     let PlayState::Relayed { to, arrive_at } = active.state else {
@@ -549,11 +551,24 @@ pub(super) fn receive_cutoff(
     if play.phase != Phase::InPlay || now < arrive_at {
         return;
     }
-    let (Ok((ball, mut ball_tf, mut ball_vel)), Ok(tf)) = (ball_q.single_mut(), fielders.get(to))
+    let (Ok((ball, mut ball_tf, mut ball_vel)), Ok((_, tf))) =
+        (ball_q.single_mut(), fielders.get(to))
     else {
         active.state = PlayState::Done;
         return;
     };
+    if play.live_run().is_some() {
+        if !live::can_take(tf.translation, ball_tf.translation) {
+            // It got there before he did, and went by: he goes after it.
+            active.state = PlayState::Chasing {
+                chaser: to,
+                bounced: true,
+            };
+            active.relayed = false;
+            return;
+        }
+        reports.write(LiveBallEvent::Settled);
+    }
     ball_tf.translation = glove_spot(tf);
     ball_vel.linvel = Vec3::ZERO;
     ball_vel.angvel = Vec3::ZERO;

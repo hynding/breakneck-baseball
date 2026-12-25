@@ -25,8 +25,10 @@ use crate::game::settings::{FieldingControl, Settings, fielding_for};
 use crate::game::variant::{FieldSpec, PaceTuning, Ruleset};
 use crate::game::{GameState, ScoreBoard};
 
+mod live;
 mod manual;
 
+pub(crate) use live::BallHands;
 pub use manual::ThrowCharge;
 use manual::{Charge, DefenseHands, Lunge, Reach};
 
@@ -164,6 +166,9 @@ pub(crate) struct ActivePlay {
     charge: Option<Charge>,
     /// The holder is a player's to run ([`manual::holds_manually`]).
     by_hand: bool,
+    /// On a live play, the ball has been thrown: whoever has it now took it
+    /// off a throw, set to throw again.
+    relayed: bool,
 }
 
 impl ActivePlay {
@@ -187,6 +192,7 @@ impl ActivePlay {
         self.lunge = None;
         self.charge = None;
         self.by_hand = false;
+        self.relayed = false;
     }
 
     /// Whether a fielder has the ball with a throw to choose (not the tag-up
@@ -711,7 +717,19 @@ fn chase_and_gather(
     let ball_pos = ball_tf.translation;
 
     let Ok((_, chaser_tf, _)) = fielders.get(chaser) else {
-        active.state = PlayState::Done;
+        // (The pitcher let a throw by: he is no chaser. The nearest fielder
+        // goes after it.)
+        active.state = fielders
+            .iter()
+            .min_by(|a, b| {
+                horizontal_distance(a.1.translation, ball_pos)
+                    .total_cmp(&horizontal_distance(b.1.translation, ball_pos))
+            })
+            .filter(|_| play.live_run().is_some())
+            .map_or(PlayState::Done, |(next, ..)| PlayState::Chasing {
+                chaser: next,
+                bounced,
+            });
         return;
     };
     let chaser_pos = chaser_tf.translation;
@@ -745,27 +763,29 @@ fn chase_and_gather(
             active.possessor = Some(chaser);
             // The same tag-up read flow calls: a runner tagging from third
             // draws the throw home.
-            let tagging = matches!(
-                rules::resolve_catch(
-                    ball_pos,
-                    &bases,
-                    score.outs,
-                    play.runners_going(),
-                    play.runner_orders().lead,
-                    &field,
-                    &ruleset.with_arm(arm),
-                ),
-                rules::OutKind::Fly {
-                    tag: rules::TagUp::Scores | rules::TagUp::ThrownOut,
-                    ..
-                }
-            );
-            active.state = if tagging {
+            let live = play.live_run().is_some();
+            let tagging = !live
+                && matches!(
+                    rules::resolve_catch(
+                        ball_pos,
+                        &bases,
+                        score.outs,
+                        play.runners_going(),
+                        play.runner_orders().lead,
+                        &field,
+                        &ruleset.with_arm(arm),
+                    ),
+                    rules::OutKind::Fly {
+                        tag: rules::TagUp::Scores | rules::TagUp::ThrownOut,
+                        ..
+                    }
+                );
+            active.state = if tagging || live {
                 PlayState::Holding {
                     holder: chaser,
                     held_at: time.elapsed_secs(),
                     race_time: play.since_contact(time.elapsed_secs()),
-                    tag_throw: true,
+                    tag_throw: tagging,
                 }
             } else {
                 PlayState::Done
@@ -910,7 +930,8 @@ fn hold_and_throw(
     };
     // A tag-up throw leaves after the call is decided (the play is
     // `resolved` but still `InPlay` until the throw arrives).
-    if play.phase != Phase::InPlay {
+    // (Live runners: `live::play_live_ball` has the ball.)
+    if play.phase != Phase::InPlay || play.live_run().is_some() {
         return;
     }
     let Ok((mut ball_tf, mut ball_vel)) = ball_q.single_mut() else {
@@ -1739,7 +1760,7 @@ impl Plugin for FieldingPlugin {
                         manual::throw_to_cutoff,
                     )
                         .chain(),
-                    hold_and_throw,
+                    (hold_and_throw, live::play_live_ball).chain(),
                     receive_throw,
                     return_to_spots,
                     release_bag_men,
