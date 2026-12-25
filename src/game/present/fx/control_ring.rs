@@ -79,7 +79,7 @@ pub(super) fn charge_the_ring(
 /// Keeps the ring under the controlled fielder; hidden when there is none.
 pub(super) fn follow_controlled_fielder(
     controlled: Res<ControlledFielder>,
-    fielders: Query<&GlobalTransform, Without<ControlRing>>,
+    fielders: Query<&Transform, Without<ControlRing>>,
     mut ring_q: Query<(&mut Transform, &mut Visibility), With<ControlRing>>,
 ) {
     let Ok((mut tf, mut visibility)) = ring_q.single_mut() else {
@@ -90,7 +90,7 @@ pub(super) fn follow_controlled_fielder(
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
-    let p = at.translation();
+    let p = at.translation;
     tf.translation = Vec3::new(p.x, RING_Y, p.z);
     visibility.set_if_neq(Visibility::Inherited);
 }

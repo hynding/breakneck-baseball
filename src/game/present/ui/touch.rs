@@ -194,6 +194,7 @@ pub(super) fn spawn_touch_overlay(mut commands: Commands, theme: Res<Theme>) {
                     font_size: 14.0,
                     ..default()
                 },
+                TextLayout::new_with_justify(Justify::Center),
                 TextColor(ui.text_dim),
             ));
             root.spawn((
