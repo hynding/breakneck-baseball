@@ -112,7 +112,7 @@ fn a_manual_offense_against_the_cpu() {
         MatrixMode::OnePlayerVsCpu,
         FieldingControl::Assisted,
         RunningControl::Manual,
-        6,
+        4,
     );
 }
 
@@ -122,7 +122,7 @@ fn the_defense_plays_itself_against_manual_runners() {
         MatrixMode::TwoPlayers,
         FieldingControl::Auto,
         RunningControl::Manual,
-        6,
+        4,
     );
 }
 

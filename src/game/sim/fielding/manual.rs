@@ -304,7 +304,7 @@ pub(super) fn holds_manually(control: FieldingControl, tag_throw: bool, rules: &
 /// Manual fielding: the man with the ball runs where the stick points,
 /// until the player starts a throw — then he plants, and the stick picks
 /// the base.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 pub(super) fn steer_holder(
     play: Res<Play>,
     hands: DefenseHands,

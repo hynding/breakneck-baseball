@@ -223,6 +223,16 @@ fn a_manual_runner_waits_to_be_sent() {
 }
 
 #[test]
+fn a_loose_ball_nobody_wants_ends_the_play() {
+    let p = park();
+    let mut run = p.run(&[], 0, ContactClass::Grounder);
+    run.landed();
+    p.play(&mut run, loose(1.0), TOLD, 20.0);
+    assert!(run.is_over());
+    assert_eq!(run.result().batter, 1);
+}
+
+#[test]
 fn the_stick_picks_the_runner_and_pushes_the_one_ahead() {
     let p = park();
     let mut run = p.run(&[0, 1], 0, ContactClass::Grounder);

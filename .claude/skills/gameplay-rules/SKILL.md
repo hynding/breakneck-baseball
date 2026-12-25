@@ -71,6 +71,13 @@ before changing behavior — most "bugs" here are deliberate design.
    human throw choice, else auto-throw to `rules::throw_target` with the race clock backdated to
    the gather. Batting side steers via `RunnerCall` (Down = stretch, Up = hold); human defense
    steers the chaser with aim (`steer_chaser` — CPU never does).
+   **Live runners** are the other model, used only when a human has FIELDING or BASE RUNNING on
+   Manual (never in a peg-out yard, never CPU v CPU, so `balance_sim` doesn't see it):
+   `flow::basepaths` opens a `rules::LiveRun` at contact (`Play::live_run`), feeds it who has the
+   ball (`ActivePlay::hands`), and applies its `LiveResult` when it `is_over`. Runners have a real
+   position, and outs are a force, a tag or a missed retouch by the man holding the ball.
+   `fielding/live.rs` throws and runs with the ball (`LiveRun::defense_play` unless the player
+   does), `runner/live.rs` has the rigs follow. No `pending_call`, no `resolve_thrown` there.
 5. **Result** — every path into `Phase::Result` goes through `result::end_pitch` with a
    `flow::ResultBeat` (ball / strike / foul / strikeout / walk / pickoff / in-play); the pause
    length is per beat (`PaceTuning::result_secs_for`). The pause holds until every runner rig

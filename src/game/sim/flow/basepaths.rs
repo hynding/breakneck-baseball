@@ -91,11 +91,15 @@ pub(super) fn open_live_run(
     }
 }
 
+/// The men who can have the ball: the fielders and the pitcher.
+type Men<'w, 's> =
+    Query<'w, 's, &'static Transform, (Or<(With<Fielder>, With<Pitcher>)>, Without<Baseball>)>;
+
 /// How soon the defense can have the ball anywhere, and who has it.
 fn read_ball(
     active: &ActivePlay,
     ball: (Vec3, Vec3),
-    men: &Query<&Transform, (Or<(With<Fielder>, With<Pitcher>)>, Without<Baseball>)>,
+    men: &Men,
     now: f32,
     field: &FieldSpec,
     ruleset: &Ruleset,
@@ -151,7 +155,7 @@ pub(super) fn run_the_bases(
     field: Res<FieldSpec>,
     ruleset: Res<Ruleset>,
     ball_q: Query<(&Transform, &Velocity), With<Baseball>>,
-    men: Query<&Transform, (Or<(With<Fielder>, With<Pitcher>)>, Without<Baseball>)>,
+    men: Men,
     mut banner: MessageWriter<PlayBanner>,
 ) {
     let play = &mut *play;

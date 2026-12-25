@@ -60,6 +60,7 @@ const CONTROLS_TEXT: &str = "P1: WASD + Space   P2: Arrows + Right-Ctrl   Pad: s
      Running game: E / Right-Shift / pad B = pickoff (defense) or steal (offense); hold Down = stretch the lead   \
      Manager's call: Q / Slash / pad Y = square to bunt (offense) or intentional walk (defense)   \
      Ball in play (offense): Down = send batter, Up = hold him; E / Right-Shift / pad B = send lead runner (tag up), Q / Slash / pad Y = hold him   \
+     Base running, Manual: base dir + send or hold picks the runner. Fielding, Manual: run into a runner to tag him   \
      Fielding / Base running: Auto, Assisted or Manual in Settings   Esc/P: Subs   C: Camera (orbit: Shift+move/QE, Shift+R reset)   V: At-bat view   \
      Touch: drag = aim, 2nd finger = action, tap position = swing (pick a scheme with G on the menu)";
 

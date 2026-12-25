@@ -47,6 +47,9 @@ const ROUND_FRAC: f32 = 0.3;
 /// Everybody standing on a bag and the ball in a glove for this long: the
 /// play is over.
 const QUIET_SECS: f32 = 0.7;
+/// The same with the ball lying loose and nobody going anywhere: a player
+/// who has walked away doesn't hold the game up.
+const IDLE_SECS: f32 = 4.0;
 /// How near a fielder with the ball has to be to a stranded runner to run
 /// at him rather than throw (m), and how long before the runner is in he
 /// gives the ball up to the man on the bag.
@@ -232,7 +235,9 @@ pub struct LiveRun {
     runner_out: Option<(usize, LiveOut)>,
     /// A throw got away on this play.
     pub error: bool,
+    /// How long everyone has stood on a bag, with the ball held and at all.
     quiet: f32,
+    idle: f32,
     /// Runs that end the game (a walk-off), when there is such a number.
     enough_runs: Option<u32>,
     /// The station a run scores at: one past the last bag.
@@ -293,6 +298,7 @@ fn path_len(a: f32, b: f32, field: &FieldSpec) -> f32 {
 impl LiveRun {
     /// The runners as the ball is hit. `going` is the hit-and-run (they
     /// broke with the pitch), `enough_runs` how many end the game.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         bases: &Bases,
         outs: u32,
@@ -362,6 +368,7 @@ impl LiveRun {
             runner_out: None,
             error: false,
             quiet: 0.0,
+            idle: 0.0,
             enough_runs,
             home: field.base_count() + 1,
         }
@@ -556,8 +563,10 @@ impl LiveRun {
         if let Some(at) = ball.held {
             self.make_outs(at, field, &mut calls);
         }
-        let still = ball.held.is_some() && self.runners.iter().all(|r| !r.running() || r.at_rest());
-        self.quiet = if still { self.quiet + dt } else { 0.0 };
+        let still = !self.in_the_air() && self.runners.iter().all(|r| !r.running() || r.at_rest());
+        let held = still && ball.held.is_some();
+        self.quiet = if held { self.quiet + dt } else { 0.0 };
+        self.idle = if still { self.idle + dt } else { 0.0 };
         calls
     }
 
@@ -716,6 +725,7 @@ impl LiveRun {
         self.side_retired()
             || self.enough_runs.is_some_and(|n| self.runs() >= n)
             || self.quiet >= QUIET_SECS
+            || self.idle >= IDLE_SECS
             || (!self.in_the_air() && self.runners.iter().all(|r| !r.running()))
     }
 

@@ -167,4 +167,16 @@ fn the_buttons_match_what_can_be_done() {
         }),
         [Send, Hold]
     );
+    for (running, shown) in [
+        (RunningControl::Assisted, &[][..]),
+        (RunningControl::Manual, &[Send, Hold][..]),
+    ] {
+        let alone = ThumbFacts {
+            batting: true,
+            anyone_on: false,
+            running,
+            ..live
+        };
+        assert_eq!(actions(&alone), shown, "{running:?}");
+    }
 }
