@@ -43,6 +43,7 @@ fn translator_app(scheme: TouchScheme, home_bats: bool) -> (App, Entity) {
         })
         .init_resource::<TouchGestures>()
         .init_resource::<TouchIntent>()
+        .init_resource::<ThumbButtons>()
         .init_resource::<crate::game::subs::PauseTapped>()
         .add_systems(PreUpdate, read_touch.after(bevy::input::InputSystems));
     (app, window)
@@ -499,4 +500,73 @@ fn translator_zone_pad_wandered_stick_still_pins_the_cursor() {
         app.world().resource::<TouchIntent>().0.cursor.is_some(),
         "the tracked stick inside a region must still force the absolute snap"
     );
+}
+
+/// A translator app between pitches with a runner on first, and the thumb
+/// button for `action` as the player sees it.
+fn thumb_app(home_bats: bool, action: ThumbAction) -> (App, Entity, Vec2) {
+    let (mut app, window) = translator_app(TouchScheme::Tap, home_bats);
+    let field = crate::game::variant::VariantId::Standard.field();
+    let mut bases = crate::game::rules::Bases::new(field.base_count());
+    bases.set(0, true);
+    app.insert_resource(bases)
+        .insert_resource(field)
+        .insert_resource(crate::game::variant::VariantId::Standard.rules());
+    app.world_mut()
+        .resource_mut::<crate::game::flow::Play>()
+        .phase = Phase::PrePitch;
+    app.world_mut().resource_mut::<TouchGestures>().mark_seen();
+    app.update();
+    let at = app
+        .world()
+        .resource::<ThumbButtons>()
+        .0
+        .iter()
+        .find(|b| b.action == action)
+        .unwrap_or_else(|| panic!("no {action:?} button"))
+        .rect
+        .center();
+    (app, window, at)
+}
+
+#[test]
+fn a_thumb_button_is_its_own_press_and_never_the_stick() {
+    use bevy::input::touch::TouchPhase;
+    for (bats, action) in [
+        (true, ThumbAction::Steal),
+        (false, ThumbAction::Pickoff),
+        (true, ThumbAction::Bunt),
+    ] {
+        let (mut app, window, at) = thumb_app(bats, action);
+        send_touch(&mut app, window, TouchPhase::Started, 3, at);
+        app.update();
+        let got = app.world().resource::<TouchIntent>().0;
+        assert_eq!(got.tactic, action == ThumbAction::Bunt, "{action:?}");
+        assert_eq!(got.secondary, action != ThumbAction::Bunt, "{action:?}");
+        assert!(!got.action, "{action:?} pitches or swings");
+        // Dragging off it steers nothing, and it doesn't repeat.
+        send_touch(
+            &mut app,
+            window,
+            TouchPhase::Moved,
+            3,
+            at - Vec2::new(200.0, 0.0),
+        );
+        app.update();
+        assert_eq!(
+            app.world().resource::<TouchIntent>().0,
+            TeamIntent::default(),
+            "{action:?}"
+        );
+        // Nor is letting go of it a tap.
+        send_touch(
+            &mut app,
+            window,
+            TouchPhase::Ended,
+            3,
+            at - Vec2::new(200.0, 0.0),
+        );
+        app.update();
+        assert!(!app.world().resource::<TouchIntent>().0.action);
+    }
 }

@@ -75,6 +75,15 @@ fn the_bottom_cards_step_clear_of_the_zone_pad() {
             assert_eq!(screen.union(card), screen, "{size}: {name} off screen");
         }
         assert!(!overlaps(at_bat, cluster), "{size}: the cards collide");
+        for (what, insets) in [("pad", insets), ("thumbs", thumb_insets(size, scale))] {
+            let (at_bat, cluster) = cards(size, insets);
+            assert!(
+                !overlaps(cluster, crate::game::touch::thumb_zone_rect(size)),
+                "{size} {what}: the scoreboard covers the thumb buttons"
+            );
+            assert!(!overlaps(at_bat, cluster), "{size} {what}: collide");
+            assert_eq!(screen.union(cluster), screen, "{size} {what}: off screen");
+        }
     }
 }
 

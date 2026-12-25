@@ -59,6 +59,9 @@ pub enum AnimClip {
     UmpSafe,
     /// Full-extension dive: body pitches forward and drops, arms out.
     Dive,
+    /// Off the ground with the glove arm straight up, for a ball over the
+    /// fielder's head.
+    Leap,
     /// Feet-first slide into a bag: body leans back and drops low.
     Slide,
     /// The full swing from the launch position: stride, hips open first
@@ -134,6 +137,7 @@ impl AnimClip {
             AnimClip::UmpPunchOut => 0.9,
             AnimClip::UmpSafe => 0.7,
             AnimClip::Dive => 0.5,
+            AnimClip::Leap => 0.6,
             AnimClip::Slide => 0.6,
             AnimClip::BatterSwing => 0.42,
             AnimClip::BattingStance => 1.2,

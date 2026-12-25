@@ -255,12 +255,18 @@ pub struct CoachSnapshot {
     pub contact: Option<ContactFacts>,
     /// Index into `fielders` of the assigned chaser, while one is chasing.
     pub chaser: Option<usize>,
+    /// A human is running the chaser (`fielding::ControlledFielder`): his
+    /// route is theirs, so the intercept check leaves him alone.
+    pub chaser_steered: bool,
     /// The fielding assignment: (base index, fielder index); base ==
     /// `base_positions.len()` means home plate. The pitcher covering first
     /// shows as fielder index `usize::MAX`.
     pub covers: Vec<(usize, usize)>,
     /// Game time a fielder gathered the ball and began holding it.
     pub holding_since: Option<f32>,
+    /// A player fielding by hand has the ball: when it goes is theirs to
+    /// decide, so no auto-throw deadline runs.
+    pub holder_steered: bool,
     pub fielders: Vec<FielderFacts>,
     /// FieldSpec fielder spots (same indexing as `FielderFacts::index`).
     pub fielder_spots: Vec<Vec3>,

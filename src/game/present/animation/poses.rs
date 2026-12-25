@@ -135,6 +135,15 @@ pub(super) fn limb_pose(clip: AnimClip, kind: LimbKind, f: f32) -> Quat {
                 LegL | LegR => Quat::from_rotation_x(0.5 * s),
             }
         }
+        Leap => {
+            // Glove arm straight up at the top of the jump.
+            let up = (f * std::f32::consts::PI).sin();
+            match kind {
+                ArmL => Quat::from_rotation_x(-3.0 * up),
+                ArmR => Quat::from_rotation_x(-0.6 * up),
+                LegL | LegR => Quat::from_rotation_x(0.2 * up),
+            }
+        }
         Slide => {
             // Legs kick out in front, arms thrown up for balance.
             let s = ease_out(f);
@@ -206,6 +215,8 @@ pub(super) fn root_drop(clip: AnimClip, f: f32) -> f32 {
         AnimClip::ScoopBall => 0.26 * (f * std::f32::consts::PI).sin(),
         AnimClip::Dive => 0.38 * ease_out(f),
         AnimClip::Slide => 0.30 * ease_out(f),
+        // A negative drop: he leaves the ground.
+        AnimClip::Leap => -0.6 * (f * std::f32::consts::PI).sin(),
         _ => 0.0,
     }
 }

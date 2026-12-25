@@ -54,7 +54,7 @@ fn sinking_liner_falls_in() {
 fn catches_map_to_pop_fly_and_foul_pop() {
     let f = std_field();
     let r = std_rules();
-    let catch = |pos: Vec3| resolve_catch(pos, &empty(), 0, false, &f, &r);
+    let catch = |pos: Vec3| resolve_catch(pos, &empty(), 0, false, RunnerCall::Neutral, &f, &r);
     assert_eq!(catch(Vec3::new(0.0, 0.0, 12.0)), OutKind::Pop);
     assert_eq!(
         catch(Vec3::new(0.0, 0.0, 50.0)),
@@ -509,7 +509,7 @@ fn tag_from_third_races_the_throw_home() {
     assert_eq!(read_tag_up(at(80.0), &with(&[1]), 0, &f, &r), TagUp::Hold);
     // The hit-and-run runner is doubled off instead.
     assert_eq!(
-        resolve_catch(at(80.0), &with(&[2]), 0, true, &f, &r),
+        resolve_catch(at(80.0), &with(&[2]), 0, true, RunnerCall::Neutral, &f, &r),
         OutKind::Fly {
             deep: true,
             tag: TagUp::Hold
@@ -630,6 +630,105 @@ fn throw_elsewhere_concedes_the_extra_base() {
             hit: 1,
             runner: 1,
             safe: true
+        }
+    );
+}
+
+#[test]
+fn lead_runner_orders_override_his_read() {
+    // Runner on second, one out, single to shallow centre gathered at 3.0 s:
+    // on his own he holds at third. Sent, he goes home — out if the throw
+    // comes home, safe if it goes elsewhere. Held on the 4.0 s gather he
+    // would have scored on, he stops at third.
+    let (f, r) = (std_field(), std_rules());
+    let home = f.base_count();
+    let pos = Vec3::new(0.0, 0.0, 60.0);
+    let bases = with(&[1]);
+    let thrown = |t: f32, target: usize, lead: RunnerCall| {
+        let orders = RunnerOrders {
+            batter: RunnerCall::Neutral,
+            lead,
+        };
+        resolve_thrown(pos, t, 0.0, target, &bases, false, 1, orders, &f, &r)
+    };
+    assert_eq!(thrown(3.0, 0, RunnerCall::Neutral), Outcome::Hit(1));
+    assert_eq!(
+        thrown(3.0, home, RunnerCall::Send),
+        Outcome::ExtraBase {
+            hit: 1,
+            runner: 1,
+            safe: false
+        }
+    );
+    assert_eq!(
+        thrown(3.0, 0, RunnerCall::Send),
+        Outcome::ExtraBase {
+            hit: 1,
+            runner: 1,
+            safe: true
+        }
+    );
+    assert_eq!(thrown(4.0, home, RunnerCall::Hold), Outcome::Hit(1));
+    // A bare batter's call leaves the lead runner to his read.
+    assert_eq!(
+        resolve_thrown(
+            pos,
+            3.0,
+            0.0,
+            0,
+            &bases,
+            false,
+            1,
+            RunnerCall::Neutral,
+            &f,
+            &r
+        ),
+        thrown(3.0, 0, RunnerCall::Neutral)
+    );
+}
+
+#[test]
+fn tag_up_orders_send_or_hold_the_runner_on_third() {
+    let (f, r) = (std_field(), std_rules());
+    let at = |z: f32| Vec3::new(0.0, 0.0, z);
+    let on_third = with(&[2]);
+    // Neutral is his own read.
+    for z in [50.0, 63.0, 80.0] {
+        assert_eq!(
+            tag_up_with(RunnerCall::Neutral, at(z), &on_third, 0, &f, &r),
+            read_tag_up(at(z), &on_third, 0, &f, &r)
+        );
+    }
+    // Held, he never goes, even on the deep fly he would score on.
+    assert_eq!(
+        tag_up_with(RunnerCall::Hold, at(80.0), &on_third, 0, &f, &r),
+        TagUp::Hold
+    );
+    // Sent on a shallow fly his read passes up, he is thrown out; on a deep
+    // one he scores.
+    assert_eq!(
+        tag_up_with(RunnerCall::Send, at(50.0), &on_third, 0, &f, &r),
+        TagUp::ThrownOut
+    );
+    assert_eq!(
+        tag_up_with(RunnerCall::Send, at(80.0), &on_third, 0, &f, &r),
+        TagUp::Scores
+    );
+    // Nobody on third, or two out: there is no tag-up to send.
+    assert_eq!(
+        tag_up_with(RunnerCall::Send, at(80.0), &with(&[1]), 0, &f, &r),
+        TagUp::Hold
+    );
+    assert_eq!(
+        tag_up_with(RunnerCall::Send, at(80.0), &on_third, 2, &f, &r),
+        TagUp::Hold
+    );
+    // resolve_catch carries the order through.
+    assert_eq!(
+        resolve_catch(at(50.0), &on_third, 0, false, RunnerCall::Send, &f, &r),
+        OutKind::Fly {
+            deep: false,
+            tag: TagUp::ThrownOut
         }
     );
 }
@@ -941,4 +1040,27 @@ fn a_fielder_beside_the_fence_pegs_the_batter_between_posts() {
     let along = (stretched.aim - from).length() + (to - stretched.aim).length();
     assert!((along - from.distance(to)).abs() < 0.05, "{stretched:?}");
     assert!(stretched.aim.distance(from) > 0.5 && stretched.aim.distance(to) > 0.5);
+}
+
+#[test]
+fn an_overthrow_turns_outs_into_errors_and_gives_a_base() {
+    assert_eq!(
+        overthrown(Outcome::Out(OutKind::Ground), 3),
+        Outcome::ThrowingError
+    );
+    assert_eq!(
+        overthrown(Outcome::DoublePlay { out_base: 1 }, 3),
+        Outcome::ThrowingError
+    );
+    assert_eq!(overthrown(Outcome::Hit(1), 3), Outcome::Hit(2));
+    assert_eq!(overthrown(Outcome::Hit(3), 3), Outcome::Hit(3));
+    let caught = OutKind::Fly {
+        deep: false,
+        tag: TagUp::Hold,
+    };
+    assert_eq!(
+        overthrown(Outcome::Out(caught), 3),
+        Outcome::Out(caught),
+        "a catch is a catch"
+    );
 }

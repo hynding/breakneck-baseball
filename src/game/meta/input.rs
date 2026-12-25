@@ -245,8 +245,12 @@ impl Controllers {
 
     /// What the HUD calls this team's running-game button (pickoff / steal),
     /// or `None` for the CPU. A pad-owned slot names the pad's East face
-    /// button (the keyboard stays live underneath).
+    /// button (the keyboard stays live underneath); "" for a touch
+    /// player, whose thumb button already says what it does.
     pub fn secondary_label(&self, team: Team) -> Option<&'static str> {
+        if self.touch_team == Some(team) {
+            return Some("");
+        }
         match self.source(team) {
             InputSource::Cpu => None,
             InputSource::Keyboard(scheme) => Some(scheme.secondary_label()),
