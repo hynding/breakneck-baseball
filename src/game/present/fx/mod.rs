@@ -13,6 +13,7 @@ use crate::game::settings::PitchTrailStyle;
 
 mod ball_read;
 mod budget;
+mod control_ring;
 mod moments;
 mod particles;
 mod rain;
@@ -73,6 +74,7 @@ impl Plugin for FxPlugin {
                 (
                     build_fx_assets,
                     ball_read::spawn_ball_readability,
+                    control_ring::spawn_control_ring,
                     spawn_landing_ring,
                     spawn_ball_halo,
                     rain::spawn_rain,
@@ -95,6 +97,17 @@ impl Plugin for FxPlugin {
                     throw::stage_duel_throw,
                     rain::fall_rain,
                 )
+                    .run_if(in_state(GameState::Playing)),
+            )
+            // Once he has moved for the frame, so the ring is under him.
+            .add_systems(
+                Update,
+                (
+                    control_ring::follow_controlled_fielder,
+                    control_ring::charge_the_ring,
+                )
+                    .chain()
+                    .after(crate::game::GameplayOrder::Rigs)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(

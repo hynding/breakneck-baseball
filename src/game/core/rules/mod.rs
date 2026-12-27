@@ -436,6 +436,28 @@ pub enum RunnerCall {
     Hold,
 }
 
+/// Every call the batting side has made on a live ball: one for the batter
+/// (the held stick: send him for the extra base, hold him a base early)
+/// and one for the lead runner aboard (the running-game button sends him
+/// for the extra base or home on a tag-up, the manager's-call button holds
+/// him; `Neutral` leaves him to his own read). Read at resolution, like
+/// [`RunnerCall`] always was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct RunnerOrders {
+    pub batter: RunnerCall,
+    pub lead: RunnerCall,
+}
+
+impl From<RunnerCall> for RunnerOrders {
+    /// The batter's call alone, the lead runner left to his read.
+    fn from(batter: RunnerCall) -> Self {
+        RunnerOrders {
+            batter,
+            lead: RunnerCall::Neutral,
+        }
+    }
+}
+
 /// What a taken ball did to the count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]

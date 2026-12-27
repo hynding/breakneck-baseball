@@ -64,6 +64,7 @@ pub const CLIP_TABLE: &[(AnimClip, &str)] = &[
     (AnimClip::UmpPunchOut, "UmpPunchOut"),
     (AnimClip::UmpSafe, "UmpSafe"),
     (AnimClip::Dive, "Dive"),
+    (AnimClip::Leap, "Leap"),
     (AnimClip::Slide, "Slide"),
     (AnimClip::BatterSwing, "BatterSwing"),
     (AnimClip::BattingStance, "BattingStance"),

@@ -462,6 +462,14 @@ struct LiveState {
     /// presentation can stage it (the umpire's signal at the bag); cleared
     /// at reset.
     last_outcome: Option<Outcome>,
+    /// The batting side's calls on this live ball, refreshed every frame
+    /// until the play is called ([`live::latch_runner_orders`]) and read at
+    /// resolution by both the umpire and the fielder deciding his throw.
+    orders: rules::RunnerOrders,
+    /// The lead-runner call a human offense pressed this play (the
+    /// running-game button sends, the manager's call holds); `None` until a
+    /// press. Cleared at contact.
+    lead_choice: Option<rules::RunnerCall>,
 }
 
 impl Play {
@@ -482,6 +490,12 @@ impl Play {
     /// hit-and-run jump); read by the throw races.
     pub fn runners_going(&self) -> bool {
         self.duel.armed
+    }
+
+    /// The batting side's calls on the live ball — the batter's and the
+    /// lead runner's ([`rules::RunnerOrders`]) — as of this frame.
+    pub fn runner_orders(&self) -> rules::RunnerOrders {
+        self.live.orders
     }
 
     /// Whether the pre-pitch steal window is still open: the pitch is held,
@@ -841,6 +855,9 @@ pub enum LiveBallEvent {
         /// The thrower's arm as a multiple of an average one
         /// (`Ratings::arm_factor`): the race runs at his throw speed.
         arm: f32,
+        /// A player held the throw too long and it got away
+        /// (`rules::overthrown`): nobody is out and everyone moves up.
+        wild: bool,
     },
     /// The thrown ball (relay leg included) has been received and the play
     /// is physically dead — the cue [`resolve_live_play`] waits for before
@@ -1224,6 +1241,7 @@ impl Plugin for FlowPlugin {
                     pitch::catcher_receives,
                     pitch::hold_gloved_pitch,
                     live::in_play,
+                    live::latch_runner_orders,
                     live::announce_wall_bang,
                     live::resolve_live_play,
                     pitch::steal_throw,

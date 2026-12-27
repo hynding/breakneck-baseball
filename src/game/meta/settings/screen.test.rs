@@ -38,6 +38,8 @@ fn row_consts_agree_with_their_labels() {
         (ROW_P1_STYLE, "P1 BATTING STYLE"),
         (ROW_P2_STYLE, "P2 BATTING STYLE"),
         (ROW_TOUCH, "P1 TOUCH SWING"),
+        (ROW_FIELDING, "FIELDING"),
+        (ROW_RUNNING, "BASE RUNNING"),
         (ROW_TRAIL, "PITCH TRAIL"),
         (ROW_TRAIL_COLOR, "TRAIL COLOR"),
         (ROW_REDUCE_MOTION, "REDUCE MOTION"),
@@ -91,6 +93,18 @@ fn touch_row_cycles_and_close_row_closes() {
         "keyboard Right clamps at full, never surprise-mutes"
     );
     assert!(open.0, "volume edits must not close the screen");
+    // The control rows cycle Auto -> Assisted -> Manual and back.
+    use super::super::{FieldingControl, RunningControl};
+    assert_eq!(settings.fielding, FieldingControl::Assisted);
+    cycle_row(ROW_FIELDING, true, false, false, &mut settings, &mut open);
+    assert_eq!(settings.fielding, FieldingControl::Manual);
+    cycle_row(ROW_FIELDING, true, false, false, &mut settings, &mut open);
+    assert_eq!(settings.fielding, FieldingControl::Auto);
+    cycle_row(ROW_RUNNING, false, false, false, &mut settings, &mut open);
+    assert_eq!(settings.running, RunningControl::Auto);
+    cycle_row(ROW_RUNNING, false, false, false, &mut settings, &mut open);
+    assert_eq!(settings.running, RunningControl::Manual);
+
     // The CLOSE pseudo-row closes instead of editing.
     cycle_row(ROW_CLOSE, true, false, false, &mut settings, &mut open);
     assert!(!open.0);

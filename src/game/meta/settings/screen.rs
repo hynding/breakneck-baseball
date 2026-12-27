@@ -98,24 +98,28 @@ pub fn open_settings(open: &mut SettingsOpen, cursor: &mut ResMut<SettingsCursor
 const ROW_P1_STYLE: usize = 0;
 const ROW_P2_STYLE: usize = 1;
 const ROW_TOUCH: usize = 2;
-const ROW_TRAIL: usize = 3;
-const ROW_TRAIL_COLOR: usize = 4;
-const ROW_REDUCE_MOTION: usize = 5;
-const ROW_CAMERA_STYLE: usize = 6;
-const ROW_SHAKE: usize = 7;
-const ROW_DUEL_FOV: usize = 8;
-const ROW_REPLAYS: usize = 9;
-const ROW_STRIKE_ZONE: usize = 10;
-const ROW_GRAPHICS: usize = 11;
-const ROW_VOLUME: usize = 12;
+const ROW_FIELDING: usize = 3;
+const ROW_RUNNING: usize = 4;
+const ROW_TRAIL: usize = 5;
+const ROW_TRAIL_COLOR: usize = 6;
+const ROW_REDUCE_MOTION: usize = 7;
+const ROW_CAMERA_STYLE: usize = 8;
+const ROW_SHAKE: usize = 9;
+const ROW_DUEL_FOV: usize = 10;
+const ROW_REPLAYS: usize = 11;
+const ROW_STRIKE_ZONE: usize = 12;
+const ROW_GRAPHICS: usize = 13;
+const ROW_VOLUME: usize = 14;
 /// The CLOSE pseudo-row (tap / Left / Right closes the screen — the touch
 /// equivalent of Esc). Keep it last; keep the array below in index order.
-const ROW_CLOSE: usize = 13;
+const ROW_CLOSE: usize = 15;
 
 const ROW_LABELS: [&str; ROW_CLOSE + 1] = [
     "P1 BATTING STYLE",
     "P2 BATTING STYLE",
     "P1 TOUCH SWING",
+    "FIELDING",
+    "BASE RUNNING",
     "PITCH TRAIL",
     "TRAIL COLOR",
     "REDUCE MOTION",
@@ -368,6 +372,8 @@ pub(super) fn paint_settings_screen(
             }
             ROW_P2_STYLE => settings.batting_style[1].label().to_string(),
             ROW_TOUCH => settings.touch_scheme.label().to_string(),
+            ROW_FIELDING => settings.fielding.label().to_string(),
+            ROW_RUNNING => settings.running.label().to_string(),
             ROW_TRAIL => settings.pitch_trail.label().to_string(),
             ROW_TRAIL_COLOR => settings.trail_color.label().to_string(),
             ROW_REDUCE_MOTION => on_off(settings.reduce_motion).to_string(),
@@ -480,6 +486,14 @@ fn cycle_row(
         ROW_TOUCH => {
             let s = settings.touch_scheme;
             settings.touch_scheme = if right { s.next() } else { s.prev() };
+        }
+        ROW_FIELDING => {
+            let f = settings.fielding;
+            settings.fielding = if right { f.next() } else { f.prev() };
+        }
+        ROW_RUNNING => {
+            let r = settings.running;
+            settings.running = if right { r.next() } else { r.prev() };
         }
         ROW_TRAIL => {
             let s = settings.pitch_trail;

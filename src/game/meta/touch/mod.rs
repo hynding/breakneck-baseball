@@ -12,7 +12,9 @@
 //! defense, between pitches, while running the bases — every scheme shares
 //! one generic mapping: the first finger is a virtual stick (drag from the
 //! touchdown point = aim), a second finger is the action button, and a quick
-//! bare tap is an action press.
+//! bare tap is an action press. The calls that need a button of their own
+//! (steal, bunt, pickoff, walk, the fielding buttons) are thumb buttons in
+//! the lower-right corner, up only while they do something (`buttons`).
 //!
 //! Screen conventions match the keyboard: screen-right = `aim.x` +1 (world
 //! −X, the first-base side, per the pitch/hit mappings' negation), screen-up
@@ -32,8 +34,12 @@ use crate::game::{GameState, ScoreBoard, Team};
 
 // ── Tunables (fractions of the window's smaller dimension unless noted) ──────
 
+mod buttons;
 mod translate;
 
+pub use buttons::{
+    MAX_THUMB_BUTTONS, ThumbAction, ThumbButton, ThumbButtons, ThumbState, thumb_zone_rect,
+};
 pub use translate::{paused_pause_region_taps, read_touch};
 
 /// Virtual-stick throw: full deflection at this fraction of the smaller
@@ -147,6 +153,10 @@ pub struct TouchGestures {
     /// counted toward the cursor pin once it drifted). Bounded by the
     /// touch count; released as each finger lifts.
     pause_fingers: Vec<u64>,
+    /// The finger holding a base's throw button, and the base: held, it is
+    /// the throw's windup. (It is in `pause_fingers` too, like every
+    /// finger on a thumb button.)
+    throwing: Option<(u64, usize)>,
 }
 
 // ── Pure mapping helpers (unit-tested without ECS) ────────────────────────────
@@ -408,7 +418,12 @@ impl TouchGestures {
 /// held across a pause must not ghost-drive the resumed play). The `seen`
 /// device bit survives: wiping it would hide the pause button after the
 /// very tap that opened the pause board.
-pub fn reset_touch(mut gestures: ResMut<TouchGestures>, mut out: ResMut<TouchIntent>) {
+pub fn reset_touch(
+    mut gestures: ResMut<TouchGestures>,
+    mut out: ResMut<TouchIntent>,
+    mut buttons: ResMut<ThumbButtons>,
+) {
+    buttons.set_if_neq(ThumbButtons::default());
     *gestures = TouchGestures {
         seen: gestures.seen,
         // Preserved so the pause button keeps accepting the resume tap
@@ -483,6 +498,7 @@ impl Plugin for TouchPlugin {
     fn build(&self, app: &mut App) {
         // `TouchIntent` is init'd by `InputPlugin` (its owner/consumer).
         app.init_resource::<TouchGestures>()
+            .init_resource::<ThumbButtons>()
             .add_systems(
                 PreUpdate,
                 detect_touchscreen

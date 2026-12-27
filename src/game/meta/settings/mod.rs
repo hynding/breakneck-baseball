@@ -149,6 +149,89 @@ impl ReplayMode {
     }
 }
 
+/// How much of the fielding a human defense does by hand (settings
+/// FIELDING row; one level for every human player). The CPU always plays
+/// the automatic defense, so this never moves the balance economy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FieldingControl {
+    /// The defense plays itself: the stick never steers a fielder and the
+    /// holder always makes the smart throw.
+    Auto,
+    /// The long-standing default: the automatic chase and throw run, and
+    /// the stick takes over the fielder playing the ball while it is
+    /// deflected; aiming a base and pressing action picks the throw.
+    #[default]
+    Assisted,
+    /// The fielder playing the ball moves only when the stick moves him
+    /// (no automatic route, no hand-off to a team mate), and the switch
+    /// button hands the ball to the fielder closest to it.
+    Manual,
+}
+
+impl FieldingControl {
+    pub fn label(self) -> &'static str {
+        match self {
+            FieldingControl::Auto => "Auto",
+            FieldingControl::Assisted => "Assisted",
+            FieldingControl::Manual => "Manual",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            FieldingControl::Auto => FieldingControl::Assisted,
+            FieldingControl::Assisted => FieldingControl::Manual,
+            FieldingControl::Manual => FieldingControl::Auto,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        self.next().next()
+    }
+}
+
+/// How much of the base running a human offense does by hand once the
+/// ball is in play (settings BASE RUNNING row; one level for every human
+/// player). The CPU's runners always read the play themselves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RunningControl {
+    /// The runners run themselves: the stick never sends or holds the
+    /// batter and the lead runner always makes his own read.
+    Auto,
+    /// The long-standing default plus overrides: the lead runner reads
+    /// the play (and tags up) on his own unless the running-game button
+    /// sends him or the manager's-call button holds him; the stick still
+    /// sends (Down) or holds (Up) the batter.
+    #[default]
+    Assisted,
+    /// Nobody takes an extra base or tags up unless sent: the lead runner
+    /// holds until the running-game button sends him. The stick still
+    /// sends or holds the batter.
+    Manual,
+}
+
+impl RunningControl {
+    pub fn label(self) -> &'static str {
+        match self {
+            RunningControl::Auto => "Auto",
+            RunningControl::Assisted => "Assisted",
+            RunningControl::Manual => "Manual",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            RunningControl::Auto => RunningControl::Assisted,
+            RunningControl::Assisted => RunningControl::Manual,
+            RunningControl::Manual => RunningControl::Auto,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        self.next().next()
+    }
+}
+
 /// How the broadcast camera covers a game (`camera::Shot`; the camera
 /// thread's study of The Show and Super Mega Baseball). Cycled from the
 /// settings screen's CAMERA STYLE row.
@@ -455,6 +538,13 @@ pub struct Settings {
     /// off so pre-touch stores load unchanged.
     #[serde(default)]
     pub touch_scheme: TouchScheme,
+    /// How much fielding a human defense does by hand (serde-defaulted to
+    /// Assisted, the control every store written before the option had).
+    #[serde(default)]
+    pub fielding: FieldingControl,
+    /// How much base running a human offense does by hand (same default).
+    #[serde(default)]
+    pub running: RunningControl,
     /// The pitch trail's look — serde-defaulted so stores written before
     /// trails existed still load instead of resetting every option.
     #[serde(default)]
@@ -535,6 +625,8 @@ impl Default for Settings {
         Self {
             batting_style: [BattingStyle::ClassicTiming; 2],
             touch_scheme: TouchScheme::default(),
+            fielding: FieldingControl::default(),
+            running: RunningControl::default(),
             pitch_trail: PitchTrailStyle::default(),
             trail_color: TrailColor::default(),
             show_strike_zone: true,
@@ -574,6 +666,34 @@ impl Settings {
         }
         result
     }
+}
+
+/// The fielding control `team` plays with: the setting for a human side,
+/// always [`FieldingControl::Auto`] for the CPU (whose defense is the
+/// automatic one the balance sim measures).
+pub fn fielding_for(
+    team: crate::game::Team,
+    controllers: &crate::game::input::Controllers,
+    settings: Option<&Settings>,
+) -> FieldingControl {
+    if controllers.source(team) == crate::game::input::InputSource::Cpu {
+        return FieldingControl::Auto;
+    }
+    settings.map_or_else(FieldingControl::default, |s| s.fielding)
+}
+
+/// The base-running control `team` plays with: the setting for a human
+/// side, `None` for the CPU, whose runner calls keep their own path (its
+/// aim, the lead runner's read) exactly as the balance sim measures them.
+pub fn running_for(
+    team: crate::game::Team,
+    controllers: &crate::game::input::Controllers,
+    settings: Option<&Settings>,
+) -> Option<RunningControl> {
+    if controllers.source(team) == crate::game::input::InputSource::Cpu {
+        return None;
+    }
+    Some(settings.map_or_else(RunningControl::default, |s| s.running))
 }
 
 /// localStorage key / file name shared by both stores.

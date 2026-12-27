@@ -905,6 +905,8 @@ fn put_in_play(
         contact_class,
     });
     play.live.contact_at = now;
+    play.live.orders = rules::RunnerOrders::default();
+    play.live.lead_choice = None;
     play.phase = Phase::InPlay;
     settle_batted_ball(kind, hang_time, play, ump, order, batter);
 }

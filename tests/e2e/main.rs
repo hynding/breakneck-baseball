@@ -50,6 +50,7 @@ mod identity;
 mod intro;
 mod left_handers;
 mod manager_calls;
+mod manual_fielding;
 mod matrix;
 mod menu_cursor;
 mod menu_tap;

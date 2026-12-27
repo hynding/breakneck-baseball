@@ -156,6 +156,7 @@ struct WorldFacts<'w> {
     ruleset: Res<'w, Ruleset>,
     field: Res<'w, FieldSpec>,
     active: Res<'w, ActivePlay>,
+    controlled: Res<'w, crate::game::fielding::ControlledFielder>,
     settled: Res<'w, RunnersSettled>,
     wind: Res<'w, rules::Wind>,
     at_bat: Res<'w, crate::game::roster::AtBat>,
@@ -349,8 +350,11 @@ fn build_snapshot(
         ball: ball_facts,
         contact: state.contact.clone(),
         chaser,
+        chaser_steered: facts.active.chaser().is_some()
+            && facts.controlled.0 == facts.active.chaser(),
         covers,
         holding_since: facts.active.holding_since(),
+        holder_steered: facts.active.held_by_hand(),
         fielders: rigs
             .fielders
             .iter()
