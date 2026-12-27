@@ -354,7 +354,8 @@ fn build_snapshot(
             && facts.controlled.0 == facts.active.chaser(),
         covers,
         holding_since: facts.active.holding_since(),
-        holder_steered: facts.active.held_by_hand(),
+        // (Running a man down takes as long as it takes.)
+        holder_steered: facts.active.held_by_hand() || facts.play.live_run().is_some(),
         fielders: rigs
             .fielders
             .iter()
@@ -371,9 +372,12 @@ fn build_snapshot(
                 .facing(facts.at_bat.0),
         ),
         base_positions: facts.field.base_positions.clone(),
+        // Live runners follow `rules::LiveRun`, not the break-and-call
+        // choreography these checks know.
         runners: rigs
             .runners
             .iter()
+            .filter(|_| facts.play.live_run().is_none())
             .map(|(runner, tf, intent)| RunnerFacts {
                 base: runner.base,
                 pos: tf.translation,

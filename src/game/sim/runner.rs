@@ -13,6 +13,10 @@ use crate::game::rules::{self, Bases, ContactKind, RunnerBreak};
 use crate::game::variant::{FieldSpec, Ruleset};
 use crate::game::{GameState, ScoreBoard};
 
+mod live;
+
+use live::LiveRig;
+
 /// Rig-root height above the base pad.
 const RIG_Y: f32 = 0.6;
 /// Where a new runner starts (the batter's box).
@@ -256,7 +260,7 @@ fn take_leadoffs(
             Option<&Playing>,
             Option<&Legs>,
         ),
-        (Without<BasePath>, Without<Breaking>),
+        (Without<BasePath>, Without<Breaking>, Without<LiveRig>),
     >,
     mut commands: Commands,
 ) {
@@ -888,6 +892,7 @@ fn next_bag_pos(field: &FieldSpec, base: usize) -> Vec3 {
 /// (already resolved) and fouls are left to the trot / reset paths.
 fn break_runners(
     mut events: MessageReader<BallInPlayEvent>,
+    play: Res<Play>,
     score: Res<ScoreBoard>,
     bases: Res<Bases>,
     field: Res<FieldSpec>,
@@ -895,7 +900,8 @@ fn break_runners(
     mut commands: Commands,
 ) {
     for ev in events.read() {
-        if !matches!(ev.kind, ContactKind::Live { fair: true }) {
+        // (Live runners read the ball themselves: `live`.)
+        if !matches!(ev.kind, ContactKind::Live { fair: true }) || play.live_run().is_some() {
             continue;
         }
         for (entity, runner) in &mut runners {
@@ -1093,6 +1099,7 @@ impl Plugin for RunnerPlugin {
                     retire_foul_ghosts,
                     break_runners,
                     tick_run_delays,
+                    (live::cast_live_run, live::follow_live_run).chain(),
                     run_out_pending_call,
                     sync_runners,
                     clear_breaks,

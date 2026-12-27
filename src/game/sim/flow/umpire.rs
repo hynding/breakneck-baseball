@@ -16,7 +16,9 @@
 use bevy::prelude::*;
 
 use crate::game::ScoreBoard;
-use crate::game::rules::{self, BallCall, Bases, OutKind, Outcome, StealResult, StrikeCall};
+use crate::game::rules::{
+    self, BallCall, Bases, LiveOut, LiveResult, OutKind, Outcome, StealResult, StrikeCall,
+};
 use crate::game::variant::Ruleset;
 
 use super::{BannerTone, Play, PlayBanner};
@@ -361,6 +363,62 @@ impl<'a, 'w> Umpire<'a, 'w> {
                 let bases_worth = self.bases.count() as u32 + 1;
                 self.hit(bases_worth, "HOME RUN!", BannerTone::Epic, runners_going);
             }
+        }
+    }
+
+    /// Applies a live play ([`rules::LiveRun`]) and announces it.
+    pub(super) fn call_live(&mut self, result: &LiveResult, bunted: bool) {
+        let before = self.score.outs;
+        let home_before = self.score.home_runs;
+        let aboard = self.runners_aboard();
+        let walk_off = rules::walk_off_needed(self.score, self.rules);
+        rules::apply_live(self.score, self.bases, self.rules, result);
+        let extra = walk_off.map_or(0, |needed| {
+            rules::cap_walk_off_runs(self.score, needed, home_before)
+        });
+        let runs = result.runs - extra;
+        let label = self.live_label(result, aboard && bunted, before);
+        let tone = if result.outs > 0 {
+            BannerTone::Bad
+        } else {
+            BannerTone::Good
+        };
+        match (runs, result.outs) {
+            (0, 0) => self.announce(label, tone),
+            (0, _) => self.announce_out(label, tone, before),
+            _ => self.announce_scoring(format!("{label}  +{runs}"), tone),
+        }
+    }
+
+    fn live_label(&self, result: &LiveResult, sacrifice: bool, before: u32) -> String {
+        let bag = |station: usize| rules::base_name(station.saturating_sub(1));
+        let hit = if result.error {
+            "ERROR".to_string()
+        } else if result.batter > self.bases.count() {
+            "INSIDE THE PARK!".to_string()
+        } else {
+            hit_label(result.batter.max(1) as u32)
+        };
+        match (result.outs, result.batter_out, result.runner_out) {
+            (0, ..) => hit,
+            (2, ..) => "DOUBLE PLAY!".to_string(),
+            (3.., ..) => "TRIPLE PLAY!".to_string(),
+            (_, Some(LiveOut::Caught), _) if result.runs > 0 => "SAC FLY".to_string(),
+            (_, Some(LiveOut::Caught), _) => "FLY OUT".to_string(),
+            (_, Some(_), _) if result.batter > 0 => "OUT STRETCHING!".to_string(),
+            (_, Some(LiveOut::Tag), _) => "TAGGED OUT!".to_string(),
+            (_, Some(_), _) if sacrifice && before + 1 < self.rules.counts.outs_per_half => {
+                "SAC BUNT".to_string()
+            }
+            (_, Some(_), _) => "GROUND OUT".to_string(),
+            (_, None, Some((_, LiveOut::Force)))
+                if before + 1 >= self.rules.counts.outs_per_half =>
+            {
+                "FORCE OUT".to_string()
+            }
+            (_, None, Some((_, LiveOut::Force))) => "FIELDER'S CHOICE".to_string(),
+            (_, None, Some((station, _))) => format!("{hit}, OUT AT {}!", bag(station)),
+            (_, None, None) => "OUT".to_string(),
         }
     }
 

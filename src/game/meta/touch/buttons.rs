@@ -155,7 +155,10 @@ pub fn thumb_buttons(size: Vec2, facts: &ThumbFacts, field: &FieldSpec) -> Vec<T
             }
         }
         Phase::InPlay if f.batting => {
-            if f.running != RunningControl::Auto && f.anyone_on {
+            // (By hand, the batter is a runner like any other.)
+            if f.running == RunningControl::Manual
+                || (f.running == RunningControl::Assisted && f.anyone_on)
+            {
                 add(Send, MAIN, "SEND");
                 add(Hold, LEFT, "HOLD");
             }

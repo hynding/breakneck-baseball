@@ -112,6 +112,7 @@ pub(super) fn result_phase(
     play.duel.bunt = None;
     play.pitch.taken = false;
     play.live.pending_call = None;
+    play.live.run = None;
     play.live.wall_called = false;
     play.live.home_run = false;
     play.live.bunted = false;

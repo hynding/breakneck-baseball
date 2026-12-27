@@ -94,17 +94,26 @@ CPU, which always plays the automatic game.
 - *Fielding, Manual:* the same, except your fielder only moves when you move
   him (no automatic route, and the ball is never handed to a team mate unless
   you switch). Once he has the ball it is yours: run with it, step on a bag for
-  the force, and throw by pressing action and letting go. Hold it until the ring
-  turns green for a harder throw; hold it into the red and a long one gets away.
+  the force, touch a runner to tag him, and throw by pressing action and letting
+  go. Hold it until the ring turns green for a harder throw; hold it into the red
+  and a long one gets away.
 - *Fielding, Auto:* the defense plays itself.
 - *Base running, Assisted:* while the ball is live, hold Down to send the
   batter for an extra base or Up to hold him. The lead runner makes his own read
   unless you press the running-game button to **send him** (on a fly ball: tag
   up and go) or the manager's-call button to **hold him**. A banner confirms
   the call.
-- *Base running, Manual:* the same, but the lead runner never takes an extra
-  base or tags up unless you send him.
+- *Base running, Manual:* every runner is yours, the batter too. Nobody goes
+  past the base he is forced to until you send him. Hold a base's direction and
+  press send, and the runner who would get there next goes for it; press hold
+  and he turns back. With no direction it is the lead runner.
 - *Base running, Auto:* the runners run themselves.
+- *Live runners:* with either setting on Manual, a ball in play is not decided by
+  the throw. The runners are really on the basepaths, whoever takes a throw can
+  throw again, and an out is a runner tagged, a base touched ahead of a forced
+  runner, or a base touched before a runner gets back to it after a catch. You
+  can get a man in a rundown, and get out of one. (The front yard keeps its own
+  rules.)
 - *On a touchscreen* the lower-right corner has a button for each of these,
   whenever it does something: steal and bunt, pickoff and intentional walk,
   dive and switch, a diamond of bases to throw to, send and hold.

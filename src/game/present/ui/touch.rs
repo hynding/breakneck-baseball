@@ -587,6 +587,16 @@ pub(super) fn paint_touch_overlay(
             settings.fielding != crate::game::settings::FieldingControl::Auto
         },
     );
+    // Runners run by hand: the drag says which one a button means.
+    let line = if batting
+        && !line.is_empty()
+        && play.phase == Phase::InPlay
+        && settings.running == crate::game::settings::RunningControl::Manual
+    {
+        "BALL IS LIVE - DRAG AT A BASE, THEN SEND OR HOLD"
+    } else {
+        line
+    };
     let Ok(mut last) = last.single_mut() else {
         return;
     };

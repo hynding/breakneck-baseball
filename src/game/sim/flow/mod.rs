@@ -37,6 +37,7 @@ use crate::game::rules::{self, Bases, BattingOrder, Outcome};
 use crate::game::variant::Ruleset;
 use crate::game::{GameState, Team};
 
+mod basepaths;
 mod bullpen;
 mod live;
 mod pitch;
@@ -466,6 +467,10 @@ struct LiveState {
     /// until the play is called ([`live::latch_runner_orders`]) and read at
     /// resolution by both the umpire and the fielder deciding his throw.
     orders: rules::RunnerOrders,
+    /// The runners on the basepaths, when a player is fielding or running by
+    /// hand ([`basepaths`]): opened at contact, kept through the result
+    /// pause for the rigs, dropped at reset (or when the ball lands foul).
+    run: Option<rules::LiveRun>,
     /// The lead-runner call a human offense pressed this play (the
     /// running-game button sends, the manager's call holds); `None` until a
     /// press. Cleared at contact.
@@ -496,6 +501,12 @@ impl Play {
     /// lead runner's ([`rules::RunnerOrders`]) — as of this frame.
     pub fn runner_orders(&self) -> rules::RunnerOrders {
         self.live.orders
+    }
+
+    /// The runners of a live play run by hand, if this is one
+    /// ([`rules::LiveRun`]).
+    pub fn live_run(&self) -> Option<&rules::LiveRun> {
+        self.live.run.as_ref()
     }
 
     /// Whether the pre-pitch steal window is still open: the pitch is held,
@@ -1240,10 +1251,16 @@ impl Plugin for FlowPlugin {
                     pitch::pitch_live,
                     pitch::catcher_receives,
                     pitch::hold_gloved_pitch,
-                    live::in_play,
-                    live::latch_runner_orders,
-                    live::announce_wall_bang,
-                    live::resolve_live_play,
+                    (
+                        basepaths::open_live_run,
+                        live::in_play,
+                        live::latch_runner_orders,
+                        live::announce_wall_bang,
+                        basepaths::run_the_bases,
+                        live::resolve_live_play,
+                        basepaths::call_live_run,
+                    )
+                        .chain(),
                     pitch::steal_throw,
                     result::result_phase,
                 )
