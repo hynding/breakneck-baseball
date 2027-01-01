@@ -218,6 +218,47 @@ fn roll_intercept(
 /// the prediction and the ball can't drift apart.
 pub const SPIN_DAMPING: f32 = 0.1;
 
+/// The flight model's fixed step. The live ball flies on this clock too
+/// (`ball::fly_on_clock`), so a pitch or a fly follows the same path at any
+/// frame rate and comes down exactly where [`trace_flight`] said it would.
+pub const FLIGHT_STEP_SECS: f32 = 1.0 / 120.0;
+
+/// A ball in free flight: where it is, how fast it moves, how it spins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlightState {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub spin: Vec3,
+}
+
+/// Advances a free flight by one [`FLIGHT_STEP_SECS`]: drag, Magnus, spin
+/// decay, wind, gravity, then the move. The one integrator both the
+/// predictions and the live ball use. Pass `Vec3::ZERO` wind for a pitch
+/// (only a batted ball feels it, `ball::Batted`).
+pub fn flight_step(
+    s: FlightState,
+    drag_factor: f32,
+    magnus_factor: f32,
+    wind: Vec3,
+) -> FlightState {
+    let dt = FLIGHT_STEP_SECS;
+    let mut v = s.vel;
+    let speed = v.length();
+    v += -drag_factor * speed * v * dt;
+    v += magnus_factor * s.spin.cross(v) * dt;
+    // The spin bleeds off the way Rapier's angular damping takes it
+    // (`ω /= 1 + dt·d` per step); without it a deep fly's Magnus carry was
+    // over-predicted by ~2 m at 100 mph.
+    let spin = s.spin / (1.0 + dt * SPIN_DAMPING);
+    v += wind_accel(v, wind) * dt;
+    v.y -= GRAVITY * dt;
+    FlightState {
+        pos: s.pos + v * dt,
+        vel: v,
+        spin,
+    }
+}
+
 /// Numerically integrates a batted ball's flight from contact height with the
 /// same gravity + drag + Magnus + wind model the live ball uses
 /// (`ball::apply_drag`, `ball::apply_magnus`, [`wind_accel`], spin decaying
@@ -305,23 +346,18 @@ pub fn trace_flight(
     wind: Vec3,
     zones: &[Zone],
 ) -> FlightTrace {
-    let mut pos = start;
-    let mut v = vel;
-    let mut spin = spin;
-    let dt = 1.0 / 120.0;
+    let mut state = FlightState {
+        pos: start,
+        vel,
+        spin,
+    };
+    let dt = FLIGHT_STEP_SECS;
     let mut t = 0.0;
     let mut hit: Option<ZoneHit> = None;
-    while pos.y > 0.0 && t < 15.0 {
-        let speed = v.length();
-        v += -drag_factor * speed * v * dt;
-        v += magnus_factor * spin.cross(v) * dt;
-        // The live ball's spin bleeds off through Rapier's angular damping
-        // (`ω /= 1 + dt·d` per step); without it a deep fly's Magnus carry
-        // was over-predicted by ~2 m at 100 mph.
-        spin /= 1.0 + dt * SPIN_DAMPING;
-        v += wind_accel(v, wind) * dt;
-        v.y -= GRAVITY * dt;
-        let next = pos + v * dt;
+    while state.pos.y > 0.0 && t < 15.0 {
+        let pos = state.pos;
+        state = flight_step(state, drag_factor, magnus_factor, wind);
+        let next = state.pos;
         if hit.is_none()
             && let Some((zone, f)) = first_entry(zones, pos, next)
         {
@@ -340,9 +376,9 @@ pub fn trace_flight(
                 };
             }
         }
-        pos = next;
         t += dt;
     }
+    let pos = state.pos;
     FlightTrace {
         landing: Vec3::new(pos.x, 0.0, pos.z),
         hang_time: t,
