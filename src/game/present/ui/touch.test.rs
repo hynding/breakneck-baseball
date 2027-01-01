@@ -10,7 +10,7 @@ const CLUSTER_UI: Vec2 = Vec2::new(CLUSTER_W_PX, CLUSTER_H_PX);
 
 /// The two cards' window-pixel rects for `insets` in a window of `size`.
 fn cards(size: Vec2, insets: CornerInsets) -> (Rect, Rect) {
-    let scale = super::super::fit::fit_scale(size);
+    let scale = super::super::fit::play_scale(size);
     let [left, low_left, right, low_right] = insets.map(|v| v * scale);
     let at_bat = Rect::from_corners(
         Vec2::new(left, size.y - low_left - AT_BAT_UI.y * scale),
@@ -55,7 +55,7 @@ fn the_bottom_cards_step_clear_of_the_zone_pad() {
         Vec2::new(744.0, 1133.0),
         Vec2::new(768.0, 1024.0),
     ] {
-        let scale = super::super::fit::fit_scale(size);
+        let scale = super::super::fit::play_scale(size);
         let insets = dodge_insets(size, scale);
         let (at_bat, cluster) = cards(size, insets);
         let screen = Rect::from_corners(Vec2::ZERO, size);

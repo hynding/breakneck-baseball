@@ -1,22 +1,29 @@
-//! Pause & substitutions — stop the game between plays and work the bench.
+//! Pause — stop the game between plays: resume, look up the controls, work
+//! the bench, change a setting, or quit.
 //!
-//! **Esc / P** (or a gamepad's Start) pauses while the ball is dead (waiting
-//! on a pitch, or in the result pause with the ball back in hand) and brings
-//! up the substitution board: pick a lineup slot (Up/Down), pick a bench
-//! player (Left/Right), swap them in (Enter), switch which team you're
-//! managing (T), and resume (Esc / P). Gameplay systems all gate on
-//! `GameState::Playing`, so the world freezes underneath the board;
-//! substitutions rewrite [`Rosters`], which the jerseys and the duel HUD
-//! pick up on the next frame. Alongside the board sits a controls-help
-//! dialog (the reference the old bottom-of-screen bar used to give during
-//! play, moved here so it doesn't clutter every screenshot) — it carries no
-//! state of its own and just mirrors the board's visibility.
+//! **Esc / P** (or a gamepad's Start, or the touch pause button) pauses while
+//! the ball is dead (waiting on a pitch, or in the result pause with the ball
+//! back in hand) and resumes from any page. The pause opens on a short menu
+//! ([`PausePage::Menu`]): RESUME, CONTROLS, SUBSTITUTIONS, SETTINGS and QUIT
+//! TO MENU, worked with Up/Down + Enter, the D-pad + A, or a tap.
 //!
-//! The board itself obeys the wasm/WebGL2 UI rule (see CLAUDE.md): its root
-//! is spawned *painted* with the rest of the game UI at game start (hidden
-//! behind [`hidden_tint`]) and shown/hidden by mutating the children of that
-//! painted root — never despawned or respawned mid-session. The controls
-//! dialog follows the exact same idiom.
+//! - **Controls** lists what each action is bound to on the device in use
+//!   (and only that device), grouped by what the player is doing.
+//! - **Substitutions** is the bench board: pick a lineup slot (Up/Down), pick
+//!   a bench player (Left/Right), swap them in (Enter), switch which team
+//!   you're managing (T). Substitutions rewrite [`Rosters`], which the
+//!   jerseys and the duel HUD pick up on the next frame.
+//! - **Settings** opens the same settings screen the main menu has, over the
+//!   paused game; closing it returns to the pause menu.
+//!
+//! Gameplay systems all gate on `GameState::Playing`, so the world freezes
+//! underneath.
+//!
+//! The board obeys the wasm/WebGL2 UI rule (see CLAUDE.md): its root is
+//! spawned *painted* with the rest of the game UI at game start (hidden
+//! behind [`hidden_tint`]) and every page is shown by mutating the text of
+//! lines spawned then — never despawned or respawned mid-session. A line
+//! with no text has no size, so a page is simply the lines that have words.
 
 use bevy::prelude::*;
 
@@ -24,15 +31,16 @@ use bevy::window::{WindowFocused, WindowOccluded};
 
 use crate::game::ball::{Baseball, InFlight};
 use crate::game::flow::{BannerTone, Phase, Play, PlayBanner};
-use crate::game::input::ActiveDevice;
+use crate::game::input::{ActiveDevice, Controllers};
 use crate::game::roster::{Rosters, TeamRoster};
 use crate::game::rules::LINEUP_SIZE;
-use crate::game::settings::Settings;
+use crate::game::settings::{Settings, SettingsCursorRow, SettingsOpen};
 use crate::game::theme::{Theme, UiTheme};
 use crate::game::ui::{
-    KeepAliveUi, OverlayPaint, hidden_tint, overlay_card, overlay_root, set_text_if_neq, z,
+    KeepAliveUi, OverlayPaint, hidden_tint, overlay_card, overlay_root, set_color_if_neq,
+    set_text_if_neq, z,
 };
-use crate::game::{GameState, GameplayEntity, ScoreBoard, Team};
+use crate::game::{GameConfig, GameMode, GameState, GameplayEntity, ScoreBoard, Team};
 
 /// Marker for the board's overlay root (full-screen dim).
 #[derive(Component)]
@@ -42,41 +50,102 @@ struct SubsUi;
 #[derive(Component)]
 struct SubsCard;
 
-/// Marker for the controls-help dialog card, spawned alongside the
-/// substitution board and shown/hidden with it (see the module docs and
-/// `tests/e2e/pause_subs.rs`, which queries this to prove pause reveals it).
+/// Marker for the controls page's table (the block of rows inside the
+/// pause card). Painted with the card's colour while the page is up and
+/// hidden-tinted otherwise, so `tests/e2e/pause_subs.rs` can tell from its
+/// alpha whether the controls are on screen.
 #[derive(Component)]
 pub struct ControlsDialog;
 
-/// The dialog's single text line.
-#[derive(Component)]
-struct ControlsText;
+/// One line of the controls page: what the player wants to do, and what
+/// does it on each device. A row whose `action` is all the row has (every
+/// binding empty) is a group heading. A row with no binding for the device
+/// in use is left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ControlRow {
+    pub action: &'static str,
+    /// Player one's keys, and player two's.
+    pub keys: [&'static str; 2],
+    pub pad: &'static str,
+    pub touch: &'static str,
+}
 
-/// Same control reference the bottom-of-screen bar used to show during play,
-/// now only surfaced while paused.
-const CONTROLS_TEXT: &str = "P1: WASD + Space   P2: Arrows + Right-Ctrl   Pad: stick + A   \
-     Pitch & Swing: A/Space   Fielding: aim steers, base dir + A/Space throws, Q / Slash / pad Y = switch fielder, or throw to the cutoff man   \
-     Fielding, before he has it: A/Space = dive or leap. Manual: hold A/Space for a harder throw (green ring), too long is wild   \
-     Running game: E / Right-Shift / pad B = pickoff (defense) or steal (offense); hold Down = stretch the lead   \
-     Manager's call: Q / Slash / pad Y = square to bunt (offense) or intentional walk (defense)   \
-     Ball in play (offense): Down = send batter, Up = hold him; E / Right-Shift / pad B = send lead runner (tag up), Q / Slash / pad Y = hold him   \
-     Base running, Manual: base dir + send or hold picks the runner. Fielding, Manual: run into a runner to tag him   \
-     Fielding / Base running: Auto, Assisted or Manual in Settings   Esc/P: Subs   C: Camera (orbit: Shift+move/QE, Shift+R reset)   V: At-bat view   \
-     Touch: drag = aim, 2nd finger = action, tap position = swing (pick a scheme with G on the menu)";
-
-/// The dialog's text on a touchscreen: the keyboard and pad bindings above
-/// are noise to a phone player, who has neither.
-const TOUCH_CONTROLS_TEXT: &str = "Drag to aim or run your fielder - a second finger pitches   \
-     Buttons in the lower right: steal, bunt, pickoff, walk, dive, switch, throw, send, hold   \
-     Batting: the Touch swing scheme you picked on the menu (tap, flick, hold or zone pad)   \
-     II: pause / resume";
-
-/// The dialog text for the device in use.
-fn controls_text(device: ActiveDevice) -> &'static str {
-    match device {
-        ActiveDevice::Touch => TOUCH_CONTROLS_TEXT,
-        ActiveDevice::Keyboard | ActiveDevice::Gamepad => CONTROLS_TEXT,
+const fn heading(action: &'static str) -> ControlRow {
+    ControlRow {
+        action,
+        keys: ["", ""],
+        pad: "",
+        touch: "",
     }
+}
+
+const fn control(
+    action: &'static str,
+    p1: &'static str,
+    p2: &'static str,
+    pad: &'static str,
+    touch: &'static str,
+) -> ControlRow {
+    ControlRow {
+        action,
+        keys: [p1, p2],
+        pad,
+        touch,
+    }
+}
+
+/// Every control in the game, in the order a player meets them. The one
+/// in-game reference: keep it in step with `input.rs` and `touch/buttons.rs`.
+#[rustfmt::skip]
+pub(crate) const CONTROLS: &[ControlRow] = &[
+    heading("PITCHING"),
+    control("Pick the pitch and aim", "W A S D", "Arrows", "Left stick", "Drag"),
+    control("Throw it", "Space", "Right Ctrl or Right Alt", "A", "Second finger"),
+    control("Pick off a runner", "E", "Right Shift", "B", "PICK OFF button"),
+    control("Intentional walk", "Q", "/", "Y", "WALK button"),
+    heading("BATTING"),
+    control("Swing", "Space", "Right Ctrl or Right Alt", "A", "Your touch swing"),
+    control("Aim the swing", "W A S D", "Arrows", "Left stick", ""),
+    control("Square to bunt", "Q", "/", "Y", "BUNT button"),
+    control("Steal", "E", "Right Shift", "B", "STEAL button"),
+    control("Stretch the lead", "Hold S", "Hold Down", "Hold stick down", ""),
+    heading("FIELDING"),
+    control("Run the fielder", "W A S D", "Arrows", "Left stick", "Drag"),
+    control("Dive or leap", "Space", "Right Ctrl or Right Alt", "A", "DIVE button"),
+    control("Throw to a base", "Aim at it + Space", "Aim at it + Right Ctrl", "Aim at it + A", "Tap the base button"),
+    control("Harder throw (Manual)", "Hold Space", "Hold Right Ctrl", "Hold A", ""),
+    control("Switch fielder or hit the cutoff", "Q", "/", "Y", "SWITCH button"),
+    heading("RUNNING, BALL IN PLAY"),
+    control("Send or hold the batter", "S or W", "Down or Up", "Stick down or up", ""),
+    control("Send the lead runner", "E", "Right Shift", "B", "SEND button"),
+    control("Hold the lead runner", "Q", "/", "Y", "HOLD button"),
+    heading("ANY TIME"),
+    control("Pause", "Esc or P", "Esc or P", "Start", "II button"),
+    control("Change the at-bat view", "V", "V", "", ""),
+    control("Free camera", "C", "C", "Select", ""),
+];
+
+/// What the controls page shows for `row` on `device`: the action and its
+/// binding, or `None` when the device has no way to do it. On a keyboard
+/// shared by two players both players' keys are listed.
+pub(crate) fn control_line(
+    row: &ControlRow,
+    device: ActiveDevice,
+    two_players: bool,
+) -> Option<(&'static str, String)> {
+    let is_heading = row.keys == ["", ""] && row.pad.is_empty() && row.touch.is_empty();
+    if is_heading {
+        return Some((row.action, String::new()));
+    }
+    let binding = match device {
+        ActiveDevice::Keyboard if two_players && row.keys[0] != row.keys[1] => {
+            format!("{}   |   {}", row.keys[0], row.keys[1])
+        }
+        ActiveDevice::Keyboard => row.keys[0].to_string(),
+        ActiveDevice::Gamepad => row.pad.to_string(),
+        ActiveDevice::Touch => row.touch.to_string(),
+    };
+    (!binding.is_empty()).then_some((row.action, binding))
 }
 
 /// Bench players get one tappable line each, up to this many; a longer
@@ -90,6 +159,8 @@ struct SubsLine(SubsLineKind);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SubsLineKind {
     Title,
+    /// One row of the pause menu ([`MENU_ROWS`]); the quit row is [`Self::Quit`].
+    MenuRow(usize),
     LineupHeader,
     Row(usize),
     BenchHeader,
@@ -98,9 +169,13 @@ enum SubsLineKind {
     /// The tappable swap row: puts the picked bench player in the picked
     /// slot (Enter / A on the keyboard and pad).
     Swap,
-    /// The strike-zone overlay toggle's live state ("STRIKE ZONE: ON").
-    ZoneToggle,
-    /// The tappable quit row — without it a touch-only player could pause
+    /// The action column of controls row `i` ([`CONTROLS`]).
+    ControlAction(usize),
+    /// Its binding on the device in use.
+    ControlBinding(usize),
+    /// The tappable way back to the pause menu from a page.
+    Back,
+    /// The pause menu's last row, tappable — without it a touch-only player could pause
     /// and resume but never leave a game (Q/East are unreachable by touch).
     Quit,
     Hint,
@@ -112,9 +187,31 @@ enum SubsLineKind {
 #[derive(Component)]
 struct SubsQuitButton;
 
-/// The board's cursor state.
+/// What the pause card is showing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PausePage {
+    /// The short list the pause opens on.
+    #[default]
+    Menu,
+    Controls,
+    Subs,
+}
+
+/// The pause menu's rows above QUIT TO MENU, in order. The quit row is the
+/// one after them ([`QUIT_ROW`]).
+const MENU_ROWS: [&str; 4] = ["RESUME", "CONTROLS", "SUBSTITUTIONS", "SETTINGS"];
+const ROW_RESUME: usize = 0;
+const ROW_CONTROLS: usize = 1;
+const ROW_SUBS: usize = 2;
+const ROW_SETTINGS: usize = 3;
+const QUIT_ROW: usize = MENU_ROWS.len();
+
+/// The pause's cursor state.
 #[derive(Resource)]
 struct SubsMenu {
+    page: PausePage,
+    /// The pause menu's cursor (0..=[`QUIT_ROW`]).
+    row: usize,
     team: Team,
     slot: usize,
     bench: usize,
@@ -131,6 +228,8 @@ struct SubsMenu {
 impl Default for SubsMenu {
     fn default() -> Self {
         Self {
+            page: PausePage::Menu,
+            row: 0,
             team: Team::Home,
             slot: 0,
             bench: 0,
@@ -230,7 +329,7 @@ impl Plugin for SubsPlugin {
                 // [ TAP QUIT AGAIN TO CONFIRM ] prompt appeared on the
                 // arming frame or one frame later was a per-build
                 // tie-break — the class this repo pins with edges.
-                (update_board, update_controls_dialog, fit_board_layout).after(PauseInputSet),
+                update_board.after(PauseInputSet),
             );
     }
 }
@@ -249,6 +348,19 @@ fn ball_is_dead(play: &Play, flying: &Query<(), (With<Baseball>, With<InFlight>)
     matches!(play.phase, Phase::PrePitch | Phase::Result) && flying.is_empty()
 }
 
+/// Whose bench the substitutions page opens on: the side at bat when a
+/// person runs it, otherwise the side a person does run (in a one-player
+/// game the board used to open on the CPU's lineup whenever the CPU batted).
+fn managing_team(score: &ScoreBoard, controllers: &Controllers) -> Team {
+    let batting = score.batting_team();
+    let human = |team| controllers.player_index(team).is_some();
+    if human(batting) || !human(batting.other()) {
+        batting
+    } else {
+        batting.other()
+    }
+}
+
 /// Pauses only while the ball is truly dead; a refused press mid-play flashes
 /// the banner so the Esc feels acknowledged rather than ignored.
 #[allow(clippy::too_many_arguments)]
@@ -257,6 +369,7 @@ fn open_pause(
     pads: Query<&Gamepad>,
     play: Res<Play>,
     score: Res<ScoreBoard>,
+    controllers: Res<Controllers>,
     flying: Query<(), (With<Baseball>, With<InFlight>)>,
     mut tapped: ResMut<PauseTapped>,
     mut menu: ResMut<SubsMenu>,
@@ -281,7 +394,7 @@ fn open_pause(
         return;
     }
     *menu = SubsMenu {
-        team: score.batting_team(),
+        team: managing_team(&score, &controllers),
         ..default()
     };
     (*next_state).set_if_neq(GameState::Paused);
@@ -299,6 +412,7 @@ fn auto_pause_on_focus_loss(
     mut focused: MessageReader<WindowFocused>,
     play: Res<Play>,
     score: Res<ScoreBoard>,
+    controllers: Res<Controllers>,
     flying: Query<(), (With<Baseball>, With<InFlight>)>,
     mut pending: Local<bool>,
     mut menu: ResMut<SubsMenu>,
@@ -318,7 +432,7 @@ fn auto_pause_on_focus_loss(
     }
     *pending = false;
     *menu = SubsMenu {
-        team: score.batting_team(),
+        team: managing_team(&score, &controllers),
         auto_paused: true,
         ..default()
     };
@@ -333,6 +447,7 @@ fn auto_pause_on_focus_loss(
 fn auto_resume_on_refocus(
     mut occluded: MessageReader<WindowOccluded>,
     mut focused: MessageReader<WindowFocused>,
+    settings_open: Res<SettingsOpen>,
     mut menu: ResMut<SubsMenu>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
@@ -347,14 +462,43 @@ fn auto_resume_on_refocus(
             regained = true;
         }
     }
-    if regained && menu.auto_paused && !crate::game::transition_pending(&next_state) {
+    if regained
+        && menu.auto_paused
+        && !settings_open.0
+        && !crate::game::transition_pending(&next_state)
+    {
         menu.auto_paused = false;
         (*next_state).set_if_neq(GameState::Playing);
     }
 }
 
-/// Cursor moves and swaps while paused. The board repaints via change
-/// detection on [`SubsMenu`] / [`Rosters`]; nothing is respawned.
+/// One press of a pause-menu row: resume, turn to a page, or open the
+/// settings screen over the pause. The ONE encoding for Enter, gamepad A
+/// and a tap (the quit row has its own, [`press_quit`]).
+fn press_menu_row(
+    row: usize,
+    menu: &mut SubsMenu,
+    next_state: &mut NextState<GameState>,
+    settings_open: &mut SettingsOpen,
+    settings_cursor: &mut ResMut<SettingsCursorRow>,
+) {
+    menu.row = row;
+    match row {
+        ROW_RESUME => {
+            menu.quit_armed = false;
+            next_state.set_if_neq(GameState::Playing);
+        }
+        ROW_CONTROLS => menu.page = PausePage::Controls,
+        ROW_SUBS => menu.page = PausePage::Subs,
+        ROW_SETTINGS => crate::game::settings::open_settings(settings_open, settings_cursor),
+        _ => {}
+    }
+}
+
+/// Keys and pad buttons while paused: the menu's cursor, the pages' own
+/// keys, and the way back. The card repaints via change detection on
+/// [`SubsMenu`] / [`Rosters`]; nothing is respawned.
+#[allow(clippy::too_many_arguments)]
 fn board_controls(
     keyboard: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
@@ -362,6 +506,8 @@ fn board_controls(
     mut menu: ResMut<SubsMenu>,
     mut rosters: ResMut<Rosters>,
     mut settings: ResMut<Settings>,
+    mut settings_open: ResMut<SettingsOpen>,
+    mut settings_cursor: ResMut<SettingsCursorRow>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
     // A transition already decided this frame (the tappable quit row runs
@@ -369,6 +515,17 @@ fn board_controls(
     // turned a CONFIRMED quit back into a resume — the guard `open_pause`
     // carries for the same reason.
     if crate::game::transition_pending(&next_state) {
+        return;
+    }
+    // The settings screen is up over the pause and owns every key (its own
+    // systems run after this one and close it on Esc / B, which lands the
+    // player back on the pause menu). The pause button closes it too, so a
+    // tap there can never resume a game from under a screen still open.
+    if settings_open.0 {
+        if take_pause_tap(&mut tapped) {
+            settings_open.0 = false;
+        }
+        menu.auto_paused = false;
         return;
     }
     // Any board keypress means the player is engaged with the pause —
@@ -389,15 +546,26 @@ fn board_controls(
     }
 
     // Keyboard and gamepad drive the same cursor: D-pad mirrors the arrows,
-    // South swaps (Enter), North switches team (T) — Start resumes via
-    // `pause_pressed` above. (Bindings are exercised headlessly only via
-    // keyboard; the pad path needs a hardware pass.)
+    // South is Enter, East is back — Start resumes via `pause_pressed`
+    // above. (Bindings are exercised headlessly only via keyboard; the pad
+    // path needs a hardware pass.)
     let pad_pressed = |button: GamepadButton| pads.iter().any(|p| p.just_pressed(button));
+    let confirm = keyboard.just_pressed(KeyCode::Enter) || pad_pressed(GamepadButton::South);
+    let back = keyboard.just_pressed(KeyCode::Backspace) || pad_pressed(GamepadButton::East);
+    let up = keyboard.just_pressed(KeyCode::ArrowUp) || pad_pressed(GamepadButton::DPadUp);
+    let down = keyboard.just_pressed(KeyCode::ArrowDown) || pad_pressed(GamepadButton::DPadDown);
+    let on_menu = menu.page == PausePage::Menu;
 
-    // Quit to menu: Q/East arms, a second press confirms, anything else
-    // below cancels the armed state (TODO 65). The Paused → MainMenu
-    // teardown lives in `game::GamePlugin`.
-    if keyboard.just_pressed(KeyCode::KeyQ) || pad_pressed(GamepadButton::East) {
+    // Quit to menu: Q from any page, or the menu's own quit row (Enter / A
+    // on it; B on the menu, as "back out of the game"). The first press
+    // arms, a second confirms, anything else below cancels the armed state
+    // (TODO 65). The Paused → MainMenu teardown lives in `game::GamePlugin`.
+    if keyboard.just_pressed(KeyCode::KeyQ)
+        || (on_menu && (pad_pressed(GamepadButton::East) || (confirm && menu.row == QUIT_ROW)))
+    {
+        if on_menu {
+            menu.row = QUIT_ROW;
+        }
         press_quit(&mut menu, &mut next_state);
         return;
     }
@@ -409,35 +577,66 @@ fn board_controls(
     }
 
     // Z toggles the strike-zone overlay for everyone, persisted like any
-    // other setting (the settings screen itself only exists on the menu,
-    // so the pause board is where mid-game preferences live).
+    // other setting — a shortcut for the settings screen's STRIKE ZONE row.
     if keyboard.just_pressed(KeyCode::KeyZ) {
         settings.show_strike_zone = !settings.show_strike_zone;
     }
 
-    let lineup_len = rosters.team(menu.team).lineup.len();
-    let bench_len = rosters.team(menu.team).bench.len().max(1);
-    if keyboard.just_pressed(KeyCode::ArrowUp) || pad_pressed(GamepadButton::DPadUp) {
-        menu.slot = (menu.slot + lineup_len - 1) % lineup_len;
-    }
-    if keyboard.just_pressed(KeyCode::ArrowDown) || pad_pressed(GamepadButton::DPadDown) {
-        menu.slot = (menu.slot + 1) % lineup_len;
-    }
-    if keyboard.just_pressed(KeyCode::ArrowLeft) || pad_pressed(GamepadButton::DPadLeft) {
-        menu.bench = (menu.bench + bench_len - 1) % bench_len;
-    }
-    if keyboard.just_pressed(KeyCode::ArrowRight) || pad_pressed(GamepadButton::DPadRight) {
-        menu.bench = (menu.bench + 1) % bench_len;
-    }
-    if keyboard.just_pressed(KeyCode::KeyT) || pad_pressed(GamepadButton::North) {
-        menu.team = menu.team.other();
-        menu.slot = 0;
-        menu.bench = 0;
-    }
-    if keyboard.just_pressed(KeyCode::Enter) || pad_pressed(GamepadButton::South) {
-        let bench = menu.bench;
-        let slot = rosters.team(menu.team).batting_index(menu.slot as u32 + 1);
-        rosters.team_mut(menu.team).substitute(slot, bench);
+    match menu.page {
+        PausePage::Menu => {
+            let rows = QUIT_ROW + 1;
+            if up {
+                menu.row = (menu.row + rows - 1) % rows;
+            }
+            if down {
+                menu.row = (menu.row + 1) % rows;
+            }
+            if confirm {
+                let row = menu.row;
+                press_menu_row(
+                    row,
+                    &mut menu,
+                    &mut next_state,
+                    &mut settings_open,
+                    &mut settings_cursor,
+                );
+            }
+        }
+        PausePage::Controls => {
+            if back || confirm {
+                menu.page = PausePage::Menu;
+            }
+        }
+        PausePage::Subs => {
+            if back {
+                menu.page = PausePage::Menu;
+                return;
+            }
+            let lineup_len = rosters.team(menu.team).lineup.len();
+            let bench_len = rosters.team(menu.team).bench.len().max(1);
+            if up {
+                menu.slot = (menu.slot + lineup_len - 1) % lineup_len;
+            }
+            if down {
+                menu.slot = (menu.slot + 1) % lineup_len;
+            }
+            if keyboard.just_pressed(KeyCode::ArrowLeft) || pad_pressed(GamepadButton::DPadLeft) {
+                menu.bench = (menu.bench + bench_len - 1) % bench_len;
+            }
+            if keyboard.just_pressed(KeyCode::ArrowRight) || pad_pressed(GamepadButton::DPadRight) {
+                menu.bench = (menu.bench + 1) % bench_len;
+            }
+            if keyboard.just_pressed(KeyCode::KeyT) || pad_pressed(GamepadButton::North) {
+                menu.team = menu.team.other();
+                menu.slot = 0;
+                menu.bench = 0;
+            }
+            if confirm {
+                let bench = menu.bench;
+                let slot = rosters.team(menu.team).batting_index(menu.slot as u32 + 1);
+                rosters.team_mut(menu.team).substitute(slot, bench);
+            }
+        }
     }
 }
 
@@ -474,9 +673,15 @@ fn tap_quit_row(
     ui_scale: Res<UiScale>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut gestures: ResMut<crate::game::touch::TouchGestures>,
+    settings_open: Res<SettingsOpen>,
     mut menu: ResMut<SubsMenu>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    // Under the settings screen the row is not on screen (and on any page
+    // but the menu it has no size): nothing to press.
+    if settings_open.0 {
+        return;
+    }
     // The row accepts presses two ways: the bevy_ui `Interaction` edge
     // (mouse, single-finger holds), PLUS a raw hit-test of this frame's
     // touchdowns against the row's own laid-out rect — the same
@@ -543,14 +748,15 @@ fn tap_quit_row(
     // A tap is engagement — a focus flicker must not yank the board away
     // (the same claim every board keypress makes).
     menu.auto_paused = false;
+    menu.row = QUIT_ROW;
     press_quit(&mut menu, &mut next_state);
 }
 
 /// The touch/mouse path through the rest of the board (the quit row has
 /// its own, [`tap_quit_row`]): a starter's line picks the slot, a bench
 /// player's line picks them, the swap row swaps, the lineup header switches
-/// team, and the strike-zone line toggles it — what Up/Down, Left/Right,
-/// Enter, T and Z do in [`board_controls`]. Touch rides raw hit-tests and
+/// team, a pause-menu row does what Enter on it does, and the back row
+/// returns to the menu — what the keys do in [`board_controls`]. Touch rides raw hit-tests and
 /// the mouse rides `Interaction`, as on every tap surface
 /// (`input::mouse_pressed_on`); one action per frame.
 #[allow(clippy::too_many_arguments)]
@@ -563,13 +769,16 @@ fn tap_board(
     mut gestures: ResMut<crate::game::touch::TouchGestures>,
     mut menu: ResMut<SubsMenu>,
     mut rosters: ResMut<Rosters>,
-    mut settings: ResMut<Settings>,
-    next_state: Res<NextState<GameState>>,
+    mut settings_open: ResMut<SettingsOpen>,
+    mut settings_cursor: ResMut<SettingsCursorRow>,
+    mut next_state: ResMut<NextState<GameState>>,
 ) {
-    // O(1) early-out on the no-input frame, before any geometry work; and a
-    // quit or resume already decided this frame owns it.
+    // O(1) early-out on the no-input frame, before any geometry work; a
+    // quit or resume already decided this frame owns it; and under the
+    // settings screen the card is not on screen.
     if (interactions.is_empty() && !crate::game::input::pointer_pressed(&touches, &mouse))
         || crate::game::transition_pending(&next_state)
+        || settings_open.0
     {
         return;
     }
@@ -588,7 +797,19 @@ fn tap_board(
             continue;
         }
         let roster = rosters.team(menu.team);
+        // A line belongs to one page and has no size on the others, but a
+        // frame-old rect can outlive a page turn: act only on this page's.
+        let (on_menu, on_subs) = (menu.page == PausePage::Menu, menu.page == PausePage::Subs);
         match line.0 {
+            SubsLineKind::MenuRow(i) if on_menu => press_menu_row(
+                i,
+                &mut menu,
+                &mut next_state,
+                &mut settings_open,
+                &mut settings_cursor,
+            ),
+            SubsLineKind::Back if !on_menu => menu.page = PausePage::Menu,
+            _ if !on_subs => continue,
             SubsLineKind::Row(i) if i < roster.lineup.len() => menu.slot = i,
             SubsLineKind::BenchSlot(i) if i < roster.bench.len() => menu.bench = i,
             SubsLineKind::Swap => {
@@ -601,7 +822,6 @@ fn tap_board(
                 menu.slot = 0;
                 menu.bench = 0;
             }
-            SubsLineKind::ZoneToggle => settings.show_strike_zone = !settings.show_strike_zone,
             // A blank line (past a short lineup or bench) has no size, so
             // only a stale frame could land here; nothing to do.
             _ => continue,
@@ -617,28 +837,52 @@ fn tap_board(
     }
 }
 
+/// The type size of the pause menu's rows, and the space above and below
+/// each: together a row a thumb can hit.
+const MENU_ROW_FONT_PX: f32 = 26.0;
+const MENU_ROW_PAD_PX: f32 = 11.0;
+/// The controls table's type size and the widest its binding column runs.
+const CONTROL_FONT_PX: f32 = 16.0;
+const CONTROL_BINDING_MAX_PX: f32 = 330.0;
+
+/// How much room a shown line takes above and below its words (a line with
+/// no words takes none, so the pages it is not on cost no height).
+fn line_pad(kind: SubsLineKind) -> f32 {
+    match kind {
+        SubsLineKind::Title => 6.0,
+        SubsLineKind::MenuRow(_) | SubsLineKind::Quit => MENU_ROW_PAD_PX,
+        SubsLineKind::Back => 9.0,
+        SubsLineKind::ControlAction(_) | SubsLineKind::ControlBinding(_) => 2.0,
+        SubsLineKind::Hint => 6.0,
+        _ => 3.0,
+    }
+}
+
 /// Builds the board once at game start, hidden: every element painted with a
 /// nonzero-alpha colour so the wasm extractor keeps it forever.
 fn spawn_board(mut commands: Commands, theme: Res<Theme>) {
     let ui = &theme.ui;
 
     commands
-        .spawn((SubsUi, KeepAliveUi, GameplayEntity, Visibility::Hidden, {
-            // The board stacks its card above a controls dialog, so this
-            // root is the one overlay that lays its children out in a
-            // column rather than centring a single card.
-            let (tier, mut node, bg) = overlay_root(z::PAUSE, OverlayPaint::Hidden, ui);
-            node.flex_direction = FlexDirection::Column;
-            node.row_gap = Val::Px(16.0);
-            (tier, node, bg)
-        }))
+        .spawn((
+            SubsUi,
+            KeepAliveUi,
+            GameplayEntity,
+            Visibility::Hidden,
+            overlay_root(z::PAUSE, OverlayPaint::Hidden, ui),
+        ))
         .with_children(|screen| {
             screen
-                .spawn((
-                    SubsCard,
-                    KeepAliveUi,
-                    overlay_card(OverlayPaint::Hidden, Vec2::new(36.0, 24.0), 6.0, ui),
-                ))
+                .spawn((SubsCard, KeepAliveUi, {
+                    // No row gap: a shown line carries its own spacing
+                    // ([`line_pad`]) and a blank one none, so the lines of
+                    // the pages not on screen take no room at all.
+                    let (mut node, bg, border) =
+                        overlay_card(OverlayPaint::Hidden, Vec2::new(36.0, 24.0), 0.0, ui);
+                    // A phone's width caps the card; long lines wrap.
+                    node.max_width = Val::Percent(96.0);
+                    (node, bg, border)
+                }))
                 .with_children(|card| {
                     // The ONE board-line bundle — every row (the tappable
                     // quit row included) spawns through it, so a styling or
@@ -669,6 +913,25 @@ fn spawn_board(mut commands: Commands, theme: Res<Theme>) {
                         )
                     };
                     card.spawn(line_bundle(SubsLineKind::Title, 30.0));
+
+                    // ── The pause menu ──
+                    for i in 0..MENU_ROWS.len() {
+                        card.spawn(tappable(SubsLineKind::MenuRow(i), MENU_ROW_FONT_PX));
+                    }
+                    // Its last row, quit: a Button with its own tap system
+                    // ([`tap_quit_row`]) for the arm-then-confirm flow.
+                    card.spawn((
+                        line_bundle(SubsLineKind::Quit, MENU_ROW_FONT_PX),
+                        SubsQuitButton,
+                        Button,
+                        TextLayout::new_with_justify(Justify::Center),
+                        Node {
+                            align_self: AlignSelf::Stretch,
+                            ..default()
+                        },
+                    ));
+
+                    // ── The substitutions page ──
                     card.spawn(tappable(SubsLineKind::LineupHeader, 14.0));
                     for i in 0..LINEUP_SIZE as usize {
                         card.spawn(tappable(SubsLineKind::Row(i), 18.0));
@@ -679,7 +942,6 @@ fn spawn_board(mut commands: Commands, theme: Res<Theme>) {
                         flex_wrap: FlexWrap::Wrap,
                         justify_content: JustifyContent::Center,
                         column_gap: Val::Px(14.0),
-                        row_gap: Val::Px(4.0),
                         max_width: Val::Px(560.0),
                         ..default()
                     })
@@ -689,125 +951,103 @@ fn spawn_board(mut commands: Commands, theme: Res<Theme>) {
                         }
                     });
                     card.spawn(tappable(SubsLineKind::Swap, 16.0));
-                    card.spawn(tappable(SubsLineKind::ZoneToggle, 14.0));
+
+                    // ── The controls page: action left, binding right ──
+                    card.spawn((
+                        ControlsDialog,
+                        KeepAliveUi,
+                        Node {
+                            align_self: AlignSelf::Stretch,
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                        BackgroundColor(hidden_tint(ui.panel_bg)),
+                    ))
+                    .with_children(|table| {
+                        for i in 0..CONTROLS.len() {
+                            table
+                                .spawn(Node {
+                                    flex_direction: FlexDirection::Row,
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    column_gap: Val::Px(28.0),
+                                    ..default()
+                                })
+                                .with_children(|row| {
+                                    row.spawn(line_bundle(
+                                        SubsLineKind::ControlAction(i),
+                                        CONTROL_FONT_PX,
+                                    ));
+                                    row.spawn((
+                                        line_bundle(
+                                            SubsLineKind::ControlBinding(i),
+                                            CONTROL_FONT_PX,
+                                        ),
+                                        TextLayout::new_with_justify(Justify::Right),
+                                        Node {
+                                            max_width: Val::Px(CONTROL_BINDING_MAX_PX),
+                                            ..default()
+                                        },
+                                    ));
+                                });
+                        }
+                    });
+
                     card.spawn((
                         line_bundle(SubsLineKind::Hint, 13.0),
                         TextLayout::new_with_justify(Justify::Center),
                     ));
-                    // The one board row that must be reachable by touch: a
-                    // Button (single-finger taps and the mouse both route
-                    // through bevy_ui `Interaction` fine — the multi-touch
-                    // first-finger caveat only bites held grips).
-                    card.spawn((
-                        line_bundle(SubsLineKind::Quit, 16.0),
-                        SubsQuitButton,
-                        Button,
-                    ));
-                });
-
-            // Controls-help dialog: below the board, same painted-at-spawn /
-            // shown-by-mutation idiom, own card so it reads as a distinct
-            // panel rather than part of the substitution board.
-            screen
-                .spawn((
-                    ControlsDialog,
-                    KeepAliveUi,
-                    Node {
-                        // The reference width on a desktop, capped to the
-                        // window on a phone so the lines wrap instead of
-                        // running off both edges.
-                        width: Val::Percent(94.0),
-                        max_width: Val::Px(760.0),
-                        padding: UiRect::axes(Val::Px(20.0), Val::Px(12.0)),
-                        border: UiRect::all(Val::Px(1.5)),
-                        border_radius: BorderRadius::all(Val::Px(12.0)),
-                        ..default()
-                    },
-                    BackgroundColor(hidden_tint(ui.panel_bg)),
-                    BorderColor::all(hidden_tint(ui.panel_border)),
-                ))
-                .with_children(|card| {
-                    card.spawn((
-                        ControlsText,
-                        Text::new(""),
-                        TextFont {
-                            // The only in-game controls reference — sized to
-                            // be read, not squinted at (TODO 75).
-                            font_size: 15.0,
-                            ..default()
-                        },
-                        TextColor(ui.text_primary),
-                        TextLayout::new_with_justify(Justify::Center),
-                    ));
+                    card.spawn(tappable(SubsLineKind::Back, 18.0));
                 });
         });
 }
 
-/// The window height (px) the board stacked over its controls dialog needs:
-/// the board's 19 rows plus the six-line dialog and the gap between them.
-const STACKED_BOARD_MIN_HEIGHT: f32 = 880.0;
-
-/// Lays the board and the controls dialog side by side on a short
-/// landscape screen (a phone held sideways): stacked, the two run taller
-/// than the window and the dialog was squashed to one clipped line.
-/// Guarded, so a steady window never dirties the root's layout.
-fn fit_board_layout(
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut roots: Query<&mut Node, With<SubsUi>>,
-) {
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    let size = window.size();
-    // Below the height the UI was designed for, `ui::fit_ui_scale` is
-    // already shrinking everything; side by side buys the rest back. The
-    // stacked pair is taller than the design height, though: at 1024x768
-    // (a small laptop window, an iPad) the dialog's last line ran off the
-    // bottom of the screen (play test 2026-12-18), so stack only when the
-    // window has the whole of it.
-    let want = if size.x > size.y && size.y < STACKED_BOARD_MIN_HEIGHT {
-        FlexDirection::Row
-    } else {
-        FlexDirection::Column
-    };
-    for mut node in &mut roots {
-        if node.flex_direction != want {
-            node.flex_direction = want;
-            node.column_gap = Val::Px(16.0);
-        }
-    }
+/// Everything the card's wording depends on besides the cursor.
+struct BoardFacts<'a> {
+    roster: &'a TeamRoster,
+    device: ActiveDevice,
+    two_players: bool,
+    ui: &'a UiTheme,
 }
 
-/// Paints the board while paused and blanks it (alpha kept nonzero) in every
-/// other state — the show/hide-by-mutation pattern the HUD uses.
+/// Paints the card while paused and blanks it (alpha kept nonzero) in every
+/// other state — the show/hide-by-mutation pattern the HUD uses. Under the
+/// settings screen (opened from the pause menu) the whole board steps
+/// aside: its tier draws above the settings screen's.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn update_board(
     state: Res<State<GameState>>,
     menu: Res<SubsMenu>,
     rosters: Res<Rosters>,
-    settings: Res<Settings>,
+    (config, settings_open): (Res<GameConfig>, Res<SettingsOpen>),
     theme: Res<Theme>,
     device: Res<ActiveDevice>,
     added: Query<(), Added<SubsLine>>,
     mut roots: Query<(&mut BackgroundColor, &mut Visibility), (With<SubsUi>, Without<SubsCard>)>,
-    mut cards: Query<(&mut BackgroundColor, &mut BorderColor), With<SubsCard>>,
-    mut lines: Query<(&SubsLine, &mut Text, &mut TextColor)>,
+    mut cards: Query<
+        (&mut BackgroundColor, &mut BorderColor),
+        (With<SubsCard>, Without<ControlsDialog>),
+    >,
+    mut tables: Query<
+        &mut BackgroundColor,
+        (With<ControlsDialog>, Without<SubsCard>, Without<SubsUi>),
+    >,
+    mut lines: Query<(&SubsLine, &mut Text, &mut TextColor, &mut Node)>,
 ) {
     let repaint = state.is_changed()
         || menu.is_changed()
         || rosters.is_changed()
-        || settings.is_changed()
+        || settings_open.is_changed()
         || device.is_changed()
         || !added.is_empty();
     if !repaint {
         return;
     }
     let ui = &theme.ui;
-    let visible = *state.get() == GameState::Paused;
+    let visible = *state.get() == GameState::Paused && !settings_open.0;
 
     // Hidden by `Visibility` as well as by tint (TODO 97): the tinted card
-    // and its controls dialog read as nested ghost outlines wherever the
-    // hidden board overlapped a black sky. Spawned hidden, shown here.
+    // read as a ghost outline wherever the hidden board overlapped a black
+    // sky. Spawned hidden, shown here.
     for (mut bg, mut visibility) in &mut roots {
         bg.0 = if visible {
             ui.panel_bg.with_alpha(0.9)
@@ -829,48 +1069,182 @@ fn update_board(
             *border = BorderColor::all(hidden_tint(ui.panel_border));
         }
     }
+    for mut bg in &mut tables {
+        bg.0 = if visible && menu.page == PausePage::Controls {
+            ui.panel_bg
+        } else {
+            hidden_tint(ui.panel_bg)
+        };
+    }
 
-    let roster = rosters.team(menu.team);
-    for (line, mut text, mut color) in &mut lines {
-        // One blanking path: hidden board, or a row with nothing to show.
-        let Some((value, tint)) = visible
-            .then(|| board_line(line.0, &menu, roster, &settings, *device, ui))
-            .flatten()
-        else {
+    let facts = BoardFacts {
+        roster: rosters.team(menu.team),
+        device: *device,
+        two_players: config.mode == GameMode::TwoPlayers,
+        ui,
+    };
+    for (line, mut text, mut color, mut node) in &mut lines {
+        // One blanking path: hidden board, or a line with nothing to show
+        // on this page.
+        let shown = visible.then(|| board_line(line.0, &menu, &facts)).flatten();
+        let pad = if shown.is_some() {
+            UiRect::vertical(Val::Px(line_pad(line.0)))
+        } else {
+            UiRect::ZERO
+        };
+        if node.padding != pad {
+            node.padding = pad;
+        }
+        // A blank `Text` still measures one line tall, so a line of a page
+        // not on screen is pinned to no height: otherwise the three pages
+        // stack and the card outgrows the window.
+        let height = if shown.is_some() {
+            Val::Auto
+        } else {
+            Val::Px(0.0)
+        };
+        if node.height != height {
+            node.height = height;
+        }
+        let Some((value, tint)) = shown else {
             set_text_if_neq(&mut text, "");
             continue;
         };
         set_text_if_neq(&mut text, &value);
-        color.0 = tint;
+        set_color_if_neq(&mut color, tint);
     }
 }
 
-/// The text and colour one board row shows, or `None` when the row should be
-/// blank (past the end of a short lineup).
+/// The text and colour one line shows, or `None` when it is blank: a line
+/// of another page, or a row past the end of a short lineup.
 ///
-/// Pure: every input is a value the caller already has, so the whole board's
-/// wording lives in one `match` a reader can check against the screen — and
-/// the painter below keeps exactly one blanking path.
-fn board_line(
-    kind: SubsLineKind,
-    menu: &SubsMenu,
-    roster: &TeamRoster,
-    settings: &Settings,
-    device: ActiveDevice,
-    ui: &UiTheme,
-) -> Option<(String, Color)> {
+/// Pure: every input is a value the caller already has, so the whole
+/// pause's wording lives in one `match` a reader can check against the
+/// screen — and the painter keeps exactly one blanking path.
+fn board_line(kind: SubsLineKind, menu: &SubsMenu, facts: &BoardFacts) -> Option<(String, Color)> {
+    let BoardFacts {
+        roster,
+        device,
+        two_players,
+        ui,
+    } = *facts;
     let touch = device == ActiveDevice::Touch;
+    let page = menu.page;
+    // A cursor marker on the focused row; a finger needs none.
+    let cursor = |on: bool, label: &str| match (touch, on) {
+        (true, _) => label.to_string(),
+        (false, true) => format!("> {label}  "),
+        (false, false) => format!("  {label}  "),
+    };
     let (value, tint) = match kind {
-        SubsLineKind::Title => ("PAUSED".to_string(), ui.accent),
+        SubsLineKind::Title => (
+            match page {
+                PausePage::Menu => "PAUSED",
+                PausePage::Controls => "CONTROLS",
+                PausePage::Subs => "SUBSTITUTIONS",
+            }
+            .to_string(),
+            ui.accent,
+        ),
+        SubsLineKind::MenuRow(i) => {
+            if page != PausePage::Menu {
+                return None;
+            }
+            let on = i == menu.row && !touch;
+            (
+                cursor(on, MENU_ROWS.get(i)?),
+                if on { ui.accent } else { ui.text_primary },
+            )
+        }
+        SubsLineKind::Quit => {
+            if page != PausePage::Menu {
+                return None;
+            }
+            let on = menu.row == QUIT_ROW && !touch;
+            if menu.quit_armed {
+                (
+                    if touch {
+                        "TAP AGAIN TO QUIT"
+                    } else {
+                        "PRESS AGAIN TO QUIT"
+                    }
+                    .to_string(),
+                    ui.tone_bad,
+                )
+            } else {
+                (
+                    cursor(on, "QUIT TO MENU"),
+                    if on { ui.accent } else { ui.text_dim },
+                )
+            }
+        }
+        SubsLineKind::ControlAction(i) | SubsLineKind::ControlBinding(i) => {
+            if page != PausePage::Controls {
+                return None;
+            }
+            let (action, binding) = control_line(CONTROLS.get(i)?, device, two_players)?;
+            let is_heading = binding.is_empty();
+            match kind {
+                SubsLineKind::ControlAction(_) if is_heading => (action.to_string(), ui.accent),
+                SubsLineKind::ControlAction(_) => (action.to_string(), ui.text_dim),
+                _ if is_heading => return None,
+                _ => (binding, ui.text_primary),
+            }
+        }
+        SubsLineKind::Back => {
+            if page == PausePage::Menu {
+                return None;
+            }
+            ("[ BACK ]".to_string(), ui.text_primary)
+        }
+        SubsLineKind::Hint => {
+            let hint = match (page, device) {
+                _ if menu.quit_armed => {
+                    return Some((
+                        // Device-complete: the row is tappable, and a
+                        // touch-only player has no "other key" — any other
+                        // tap cancels the same way.
+                        "Quit to the menu? Do it again to confirm - anything else cancels"
+                            .to_string(),
+                        ui.tone_bad,
+                    ));
+                }
+                (PausePage::Menu, ActiveDevice::Keyboard) => {
+                    "Up/Down move   Enter choose   Esc or P resume"
+                }
+                (PausePage::Menu, ActiveDevice::Gamepad) => "D-pad move   A choose   Start resume",
+                (PausePage::Menu, ActiveDevice::Touch) => "Tap a line   II resumes",
+                (PausePage::Controls, ActiveDevice::Keyboard) if two_players => {
+                    "Player one's keys  |  player two's      Backspace back   Esc resume"
+                }
+                (PausePage::Controls, ActiveDevice::Keyboard) => "Backspace back   Esc resume",
+                (PausePage::Controls, ActiveDevice::Gamepad) => "B back   Start resume",
+                (PausePage::Controls, ActiveDevice::Touch) => {
+                    "Buttons show up in the lower right when they can be used"
+                }
+                (PausePage::Subs, ActiveDevice::Keyboard) => {
+                    "Up/Down slot   Left/Right bench   Enter swap   T team   Backspace back"
+                }
+                (PausePage::Subs, ActiveDevice::Gamepad) => {
+                    "D-pad slot and bench   A swap   Y team   B back"
+                }
+                (PausePage::Subs, ActiveDevice::Touch) => {
+                    "Tap a starter, then a bench player, then SWAP"
+                }
+            };
+            (hint.to_string(), ui.text_dim)
+        }
+        // Everything below is the substitutions page.
+        _ if page != PausePage::Subs => return None,
         SubsLineKind::LineupHeader => (
             if touch {
                 format!(
-                    "SUBSTITUTIONS - {} LINEUP  (tap for {})",
+                    "{} LINEUP  (tap for {})",
                     menu.team.label(),
                     menu.team.other().label()
                 )
             } else {
-                format!("SUBSTITUTIONS - {} LINEUP", menu.team.label())
+                format!("{} LINEUP", menu.team.label())
             },
             ui.text_dim,
         ),
@@ -922,84 +1296,10 @@ fn board_line(
                 ui.text_primary,
             )
         }
-        SubsLineKind::ZoneToggle => (
-            format!(
-                "STRIKE ZONE: {}",
-                if settings.show_strike_zone {
-                    "ON"
-                } else {
-                    "OFF"
-                }
-            ),
-            if settings.show_strike_zone {
-                ui.text_primary
-            } else {
-                ui.text_dim
-            },
-        ),
-        SubsLineKind::Quit => {
-            if menu.quit_armed {
-                ("[ TAP QUIT AGAIN TO CONFIRM ]".to_string(), ui.tone_bad)
-            } else {
-                ("[ QUIT TO MENU ]".to_string(), ui.text_dim)
-            }
-        }
-        SubsLineKind::Hint => {
-            if menu.quit_armed {
-                (
-                    // Device-complete: the row is tappable now, and a
-                    // touch-only player has no "other key" — any other
-                    // tap cancels the same way.
-                    "QUIT TO MENU? Q/B or quit tap again confirms - anything else cancels"
-                        .to_string(),
-                    ui.tone_bad,
-                )
-            } else if touch {
-                (
-                    "Tap a starter, then a bench player, then SWAP   II resumes".to_string(),
-                    ui.text_dim,
-                )
-            } else {
-                (
-                "Up/Down slot   Left/Right bench   Enter/A swap   T/Y team   Z zone   Q quit   Esc/P/Start resume"
-                    .to_string(),
-                ui.text_dim,
-            )
-            }
-        }
     };
     Some((value, tint))
 }
 
-/// Paints the controls-help dialog while paused and blanks it (alpha kept
-/// nonzero) otherwise — the same show/hide-by-mutation pattern as the board.
-fn update_controls_dialog(
-    state: Res<State<GameState>>,
-    theme: Res<Theme>,
-    device: Res<ActiveDevice>,
-    mut cards: Query<(&mut BackgroundColor, &mut BorderColor), With<ControlsDialog>>,
-    mut text: Query<&mut Text, With<ControlsText>>,
-) {
-    if !(state.is_changed() || device.is_changed()) {
-        return;
-    }
-    let ui = &theme.ui;
-    let visible = *state.get() == GameState::Paused;
-
-    for (mut bg, mut border) in &mut cards {
-        if visible {
-            bg.0 = ui.panel_bg;
-            *border = BorderColor::all(ui.panel_border);
-        } else {
-            bg.0 = hidden_tint(ui.panel_bg);
-            *border = BorderColor::all(hidden_tint(ui.panel_border));
-        }
-    }
-    for mut text in &mut text {
-        **text = if visible {
-            controls_text(*device).to_string()
-        } else {
-            String::new()
-        };
-    }
-}
+#[cfg(test)]
+#[path = "subs.test.rs"]
+mod tests;

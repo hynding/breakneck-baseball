@@ -22,7 +22,10 @@ children are added — and **UI roots spawned mid-`Playing` don't render at all*
 - Give container roots a `BackgroundColor`.
 - Spawn UI roots at game start (painted at spawn), then show/hide by **mutating children** of
   those roots. The pause/substitution board (`src/game/meta/subs.rs`) is the reference example:
-  spawned hidden at game start, painted by mutating children. The curtain
+  spawned hidden at game start, painted by mutating children. It holds three pages (menu,
+  controls, substitutions) in one card, every line spawned once: a blank `Text` still measures
+  one line tall, so `update_board` pins the lines of the pages not on screen to `height: 0`.
+  The curtain
   (`present/ui/curtain.rs`) is the opaque-at-spawn example: a full-screen black root painted
   solid at game start (a fade-in on PLAY BALL) and driven by alpha afterwards, floored at
   `hidden_tint`; the walk-up card (`present/ui/walkup.rs`) is the hidden-at-spawn example.

@@ -829,12 +829,18 @@ impl Plugin for SettingsPlugin {
                     // pad East that closes this screen can never also be
                     // consumed as the menu's innings cycle in the same frame.
                     .after(crate::game::menu::MenuUpdateSet)
-                    .run_if(in_state(GameState::MainMenu)),
+                    // And after the pause's keys: the pause menu opens this
+                    // screen over a paused game (SETTINGS), and the pause
+                    // stands down while it is up — so the Esc that closes
+                    // the screen here is never also the pause's resume.
+                    .after(crate::game::subs::PauseInputSet)
+                    .run_if(in_state(GameState::MainMenu).or(in_state(GameState::Paused))),
             )
             // Defensive reset: `menu_select` is suppressed while the screen
             // is open (see `settings_closed`), so `MainMenu` can't normally
             // be left with the screen up — kept as a safety net regardless.
-            .add_systems(OnExit(GameState::MainMenu), screen::close_settings_on_exit);
+            .add_systems(OnExit(GameState::MainMenu), screen::close_settings_on_exit)
+            .add_systems(OnExit(GameState::Paused), screen::close_settings_on_exit);
     }
 }
 

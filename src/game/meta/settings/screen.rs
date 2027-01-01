@@ -16,7 +16,7 @@ use crate::game::ui::{
     KeepAliveUi, OverlayPaint, hidden_tint, overlay_card, overlay_root, set_color_if_neq,
     set_text_if_neq, z,
 };
-use crate::game::{Team, batting};
+use crate::game::{GameState, Team, batting};
 
 // ── Settings screen ──────────────────────────────────────────────────────────
 
@@ -417,11 +417,15 @@ pub(super) fn paint_settings_screen(
 
 /// **S** / gamepad **Select** toggles the screen open/closed; **Esc** /
 /// gamepad **East** (B) closes it while open — B is "back", as on every
-/// console menu. MainMenu only. `Select` is also `game::camera`'s
-/// duel-view toggle — no clash: that runs only in `Playing`.
+/// console menu. `Select` is also `game::camera`'s duel-view toggle — no
+/// clash: that runs only in `Playing`. Over a paused game (opened from the
+/// pause menu) the screen only closes here: **S** is player one's aim key,
+/// and must not pop the screen open under a resting thumb.
 pub(super) fn toggle_settings(
     keyboard: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
+    // Optional: bare harnesses run this screen without the game's states.
+    state: Option<Res<State<GameState>>>,
     mut open: ResMut<SettingsOpen>,
     mut cursor: ResMut<SettingsCursorRow>,
 ) {
@@ -438,8 +442,10 @@ pub(super) fn toggle_settings(
     if !open.0 {
         SettingsCursorRow::park(&mut cursor);
     }
-    let toggle_pressed = keyboard.just_pressed(KeyCode::KeyS)
-        || pads.iter().any(|p| p.just_pressed(GamepadButton::Select));
+    let on_menu = state.is_none_or(|s| *s.get() == GameState::MainMenu);
+    let toggle_pressed = on_menu
+        && (keyboard.just_pressed(KeyCode::KeyS)
+            || pads.iter().any(|p| p.just_pressed(GamepadButton::Select)));
     let close_pressed = keyboard.just_pressed(KeyCode::Escape)
         || pads.iter().any(|p| p.just_pressed(GamepadButton::East));
     if toggle_pressed {
