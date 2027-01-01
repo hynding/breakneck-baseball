@@ -20,7 +20,7 @@ mod touch;
 mod walkup;
 
 pub use curtain::{CurtainRoot, WipeLabel};
-pub use fit::DESIGN_SIZE;
+pub use fit::{DESIGN_SIZE, PLAY_DESIGN_SIZE, fit_scale, play_scale};
 pub use lineup::{LineupLine, LineupText};
 pub use replay_tag::{ReplayTagLine, ReplayTagText, SKIP_PROMPT};
 pub use walkup::{WalkUpLine, WalkUpText};
@@ -290,7 +290,7 @@ const CARD_RADIUS_PX: f32 = 16.0;
 /// near-transparent and (b) repainted only by change-gated systems — i.e.
 /// nothing else touches its ticks on quiet frames. Carriers: the settings
 /// screen (root + card), the touch overlay (root + hint container), and
-/// the pause board (root + card + controls dialog — `subs::update_board`
+/// the pause board (root + card + controls table — `subs::update_board`
 /// IS change-gated, so quiet stretches leave its hidden z-30 root
 /// untouched, the exact 2026-08-27 stall shape). Screens that don't need
 /// it: the HUD and menu, painted with real colors at spawn (and the menu
@@ -419,6 +419,7 @@ impl Plugin for UiPlugin {
                 show_pitch_speed,
                 fade_pitch_speed,
                 run_game::update_run_game_hint,
+                hud::paint_text_plates,
                 (
                     paint_walkup_card,
                     paint_replay_tag,

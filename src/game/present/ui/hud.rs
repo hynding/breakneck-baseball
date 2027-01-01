@@ -229,7 +229,7 @@ pub(super) fn spawn_hud(
             });
         });
 
-    // Contact stamp (Task B4): a bare text element (no pill chrome) in its
+    // Contact stamp (Task B4): a text element on a [`TextPlate`] in its
     // own wrapper — same wasm-safe idiom as the banner above. Anchored to
     // the banner's own 26% line plus a fixed pixel drop, so however short
     // the viewport gets the stamp can never climb into the pill (the old
@@ -249,15 +249,17 @@ pub(super) fn spawn_hud(
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.01)),
         ))
         .with_children(|wrap| {
-            wrap.spawn((
-                ContactStampText,
-                Text::new(""),
-                TextFont {
-                    font_size: 34.0,
-                    ..default()
-                },
-                TextColor(ui.text_primary),
-            ));
+            text_plate(wrap, ui, (16.0, 4.0)).with_children(|plate| {
+                plate.spawn((
+                    ContactStampText,
+                    Text::new(""),
+                    TextFont {
+                        font_size: 34.0,
+                        ..default()
+                    },
+                    TextColor(ui.text_primary),
+                ));
+            });
         });
     // Pitch-speed read-out (TODO 101): a bare text element in its own
     // wrapper, same wasm-safe idiom, low on the screen by the plate where
@@ -277,15 +279,17 @@ pub(super) fn spawn_hud(
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.01)),
         ))
         .with_children(|wrap| {
-            wrap.spawn((
-                PitchSpeedText,
-                Text::new(""),
-                TextFont {
-                    font_size: 24.0,
-                    ..default()
-                },
-                TextColor(ui.text_primary),
-            ));
+            text_plate(wrap, ui, (12.0, 3.0)).with_children(|plate| {
+                plate.spawn((
+                    PitchSpeedText,
+                    Text::new(""),
+                    TextFont {
+                        font_size: 24.0,
+                        ..default()
+                    },
+                    TextColor(ui.text_primary),
+                ));
+            });
         });
     // The running-game prompt (pickoff / steal buttons): same bare-text
     // idiom, high and centred, clear of the base ring (top-left) and the
@@ -304,18 +308,69 @@ pub(super) fn spawn_hud(
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.01)),
         ))
         .with_children(|wrap| {
-            wrap.spawn((
-                RunGameHintText,
-                Text::new(""),
-                TextFont {
-                    font_size: 20.0,
-                    ..default()
-                },
-                TextColor(ui.text_primary),
-            ));
+            text_plate(wrap, ui, (12.0, 4.0)).with_children(|plate| {
+                plate.spawn((
+                    RunGameHintText,
+                    Text::new(""),
+                    TextFont {
+                        font_size: 20.0,
+                        ..default()
+                    },
+                    TextColor(ui.text_primary),
+                ));
+            });
         });
     // Controls help now lives in the pause dialog (see `subs.rs`) rather
     // than a bar pinned to the bottom of the screen during play.
+}
+
+/// A dark plate behind a read-out that floats over the field (the contact
+/// stamp, the pitch speed, the steal/pickoff prompt). White or tone-coloured
+/// text straight on a sunlit outfield or a pale sky was the hardest thing
+/// on the screen to read (2027-01 audit). The plate follows the wasm rule
+/// for hidden chrome: spawned `Hidden` and painted with [`hidden_tint`],
+/// then shown by [`paint_text_plates`] mutating it in place.
+#[derive(Component)]
+pub(super) struct TextPlate;
+
+fn text_plate<'a>(
+    parent: &'a mut ChildSpawnerCommands,
+    ui: &crate::game::theme::UiTheme,
+    (pad_x, pad_y): (f32, f32),
+) -> EntityCommands<'a> {
+    parent.spawn((
+        TextPlate,
+        Visibility::Hidden,
+        Node {
+            padding: UiRect::axes(Val::Px(pad_x), Val::Px(pad_y)),
+            border_radius: BorderRadius::all(Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(hidden_tint(ui.panel_bg)),
+    ))
+}
+
+/// Shows a [`TextPlate`] while its read-out has words and hides it when the
+/// words clear. Keyed off `Changed<Text>` so the systems that write those
+/// read-outs (and the tests that read them) stay as they were; the plate
+/// trails the text by at most a frame.
+pub(super) fn paint_text_plates(
+    theme: Res<Theme>,
+    texts: Query<(&Text, &ChildOf), Changed<Text>>,
+    mut plates: Query<(&mut BackgroundColor, &mut Visibility), With<TextPlate>>,
+) {
+    for (text, parent) in &texts {
+        let Ok((mut bg, mut vis)) = plates.get_mut(parent.parent()) else {
+            continue;
+        };
+        if text.0.is_empty() {
+            bg.0 = hidden_tint(theme.ui.panel_bg);
+            *vis = Visibility::Hidden;
+        } else {
+            bg.0 = theme.ui.panel_bg.with_alpha(0.78);
+            *vis = Visibility::Inherited;
+        }
+    }
 }
 
 /// A 96×96 px ring of base pips (top-left): one pip per base, laid out like

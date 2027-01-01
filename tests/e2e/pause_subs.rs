@@ -1,8 +1,9 @@
-//! End-to-end: pausing between plays opens the substitution board, a bench
-//! swap rewrites the roster, and resuming leaves the scene intact — the
-//! Playing ⇄ Paused transitions must neither tear down nor respawn the world.
-//! Also covers Task 13: the controls-help dialog spawned alongside the board
-//! stays hidden during play and only paints in while paused.
+//! End-to-end: pausing between plays opens the pause menu; its pages (the
+//! controls table, the substitution board, the settings screen) open and
+//! close from it; a bench swap rewrites the roster; and resuming leaves the
+//! scene intact — the Playing ⇄ Paused transitions must neither tear down
+//! nor respawn the world. The controls table is spawned with the board,
+//! stays hidden during play, and only paints in on its own page.
 //!
 //! **The `AutoPitch` gate**: a rare flake (reproduced under heavy CPU
 //! contention — 20 `yes` processes fighting the test's threads for cores —
@@ -132,11 +133,24 @@ fn pause_swaps_the_bench_and_resumes_cleanly() {
     tap_key(&mut app, KeyCode::Escape);
     assert_eq!(state(&app), GameState::Paused, "Esc between plays pauses");
 
-    // Pausing reveals the controls dialog alongside the substitution board —
-    // no despawn/respawn, just its background/border painted opaque.
+    // The pause opens on its menu, cursor on RESUME: no controls yet.
+    assert!(
+        controls_dialog_alpha(&mut app) < 0.01,
+        "the pause opens on the menu, not the controls"
+    );
+    // Down + Enter: CONTROLS. No despawn/respawn, just painted in.
+    tap_key(&mut app, KeyCode::ArrowDown);
+    tap_key(&mut app, KeyCode::Enter);
     assert!(
         controls_dialog_alpha(&mut app) > 0.5,
-        "controls dialog must be shown while paused"
+        "the controls page must show the controls table"
+    );
+    // Backspace is back to the menu (still paused), cursor where it was.
+    tap_key(&mut app, KeyCode::Backspace);
+    assert_eq!(state(&app), GameState::Paused, "back stays paused");
+    assert!(
+        controls_dialog_alpha(&mut app) < 0.01,
+        "leaving the page hides the table"
     );
 
     // The scene survives the pause: the ball entity is still there.
@@ -152,6 +166,14 @@ fn pause_swaps_the_bench_and_resumes_cleanly() {
     // batting team — Away, in the top of the 1st. The board lists the
     // batting order and the pitcher bats ninth, so row 0 is lineup index 1.
     let before = app.world().resource::<Rosters>().away.clone();
+    // Down + Enter from CONTROLS: SUBSTITUTIONS. Then Enter swaps.
+    tap_key(&mut app, KeyCode::ArrowDown);
+    tap_key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.world().resource::<Rosters>().away.lineup[1],
+        before.lineup[1],
+        "opening the page swaps nobody"
+    );
     tap_key(&mut app, KeyCode::Enter);
     let after = app.world().resource::<Rosters>().away.clone();
     assert_eq!(after.lineup[1], before.bench[0], "bench player subbed in");
@@ -203,4 +225,57 @@ fn pause_swaps_the_bench_and_resumes_cleanly() {
         progressed.is_some(),
         "the game must keep running after a pause/resume cycle"
     );
+}
+
+/// SETTINGS on the pause menu opens the settings screen over the paused
+/// game; Esc closes the screen back to the pause (not through it to the
+/// game), and a value changed there sticks.
+#[test]
+fn settings_open_from_the_pause_and_close_back_to_it() {
+    use breakneck_baseball::game::settings::SettingsOpen;
+
+    let mut app = headless_app();
+    app.init_resource::<AutoPitch>();
+    app.add_systems(DriveGame, drive);
+    start_game(&mut app, KeyCode::Digit2);
+    let ready = run_until(&mut app, MAX_FRAMES, |app| {
+        app.world().resource::<Play>().phase == Phase::PrePitch
+    });
+    assert!(ready.is_some(), "never reached a PrePitch dead ball");
+    app.world_mut().resource_mut::<AutoPitch>().0 = false;
+    tap_key(&mut app, KeyCode::Escape);
+    assert_eq!(state(&app), GameState::Paused);
+
+    // RESUME, CONTROLS, SUBSTITUTIONS, SETTINGS: three downs.
+    for _ in 0..3 {
+        tap_key(&mut app, KeyCode::ArrowDown);
+    }
+    let before = app.world().resource::<Settings>().clone();
+    tap_key(&mut app, KeyCode::Enter);
+    assert!(app.world().resource::<SettingsOpen>().0, "SETTINGS opens");
+    assert_eq!(
+        *app.world().resource::<Settings>(),
+        before,
+        "the press that opens the screen edits nothing"
+    );
+    // The screen's own keys work: Right steps the first row.
+    tap_key(&mut app, KeyCode::ArrowRight);
+    assert_ne!(
+        *app.world().resource::<Settings>(),
+        before,
+        "the settings screen must be live over a paused game"
+    );
+    // S is player one's aim key: it must not toggle the screen here.
+    tap_key(&mut app, KeyCode::KeyS);
+    assert!(app.world().resource::<SettingsOpen>().0, "S leaves it open");
+
+    tap_key(&mut app, KeyCode::Escape);
+    assert!(!app.world().resource::<SettingsOpen>().0, "Esc closes it");
+    assert_eq!(
+        state(&app),
+        GameState::Paused,
+        "Esc on the settings screen goes back to the pause, not the game"
+    );
+    tap_key(&mut app, KeyCode::Escape);
+    assert_eq!(state(&app), GameState::Playing, "Esc again resumes");
 }

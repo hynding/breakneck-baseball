@@ -206,6 +206,7 @@ fn build_menu(
     device: ActiveDevice,
     splash: bool,
     display: &DisplayFont,
+    fit: MenuFit,
 ) {
     let ui = &theme.ui;
     if splash {
@@ -232,14 +233,26 @@ fn build_menu(
                         // A side panel in landscape; the whole width of a
                         // portrait phone (the UI scale makes that 480 px).
                         width: Val::Percent(100.0),
-                        max_width: Val::Px(PANEL_WIDTH_PX),
+                        // A phone on its side gets the whole screen: the
+                        // ways to play on the left, the setup list in two
+                        // columns on the right, every row thumb-sized.
+                        max_width: if fit.wide {
+                            Val::Percent(100.0)
+                        } else {
+                            Val::Px(PANEL_WIDTH_PX)
+                        },
                         padding: UiRect {
                             left: Val::Px(26.0),
                             right: Val::Px(26.0),
                             top: Val::Px(22.0),
                             bottom: Val::Px(14.0),
                         },
-                        flex_direction: FlexDirection::Column,
+                        flex_direction: if fit.wide {
+                            FlexDirection::Row
+                        } else {
+                            FlexDirection::Column
+                        },
+                        column_gap: Val::Px(34.0),
                         align_items: AlignItems::Stretch,
                         border: UiRect::right(Val::Px(3.0)),
                         ..default()
@@ -248,256 +261,317 @@ fn build_menu(
                     BorderColor::all(ui.accent),
                 ))
                 .with_children(|panel| {
-                    // ── Logo ──
-                    panel.spawn((
-                        Text::new("BREAKNECK"),
-                        display.at(64.0),
-                        TextColor(ui.accent),
-                        TextShadow {
-                            offset: Vec2::new(3.0, 4.0),
-                            color: Color::srgba(0.0, 0.0, 0.0, 0.7),
-                        },
-                        Node {
-                            margin: UiRect::bottom(Val::Px(-12.0)),
-                            ..default()
-                        },
-                    ));
+                    // The panel's two blocks: the logo over the ways to play,
+                    // and the setup list over the foot. Stacked in the side
+                    // panel, side by side on a wide phone.
                     panel
                         .spawn(Node {
-                            flex_direction: FlexDirection::Row,
-                            align_items: AlignItems::Center,
-                            column_gap: Val::Px(10.0),
-                            margin: UiRect::bottom(Val::Px(14.0)),
-                            ..default()
-                        })
-                        .with_children(|line| {
-                            line.spawn((
-                                Text::new("BASEBALL"),
-                                display.at(30.0),
-                                TextColor(ui.text_primary),
-                            ));
-                            line.spawn((
-                                Node {
-                                    flex_grow: 1.0,
-                                    height: Val::Px(3.0),
-                                    ..default()
-                                },
-                                BackgroundColor(ui.accent),
-                            ));
-                        });
-
-                    // ── The ways to play: large tiles ──
-                    for (line, subtitle, action) in [
-                        (
-                            "1   One Player",
-                            "vs the CPU".to_string(),
-                            MenuAction::Start(GameMode::OnePlayer),
-                        ),
-                        (
-                            "2   Two Players",
-                            "head to head on one screen".to_string(),
-                            MenuAction::Start(GameMode::TwoPlayers),
-                        ),
-                        // The season tile carries the stored season's
-                        // progress as its subtitle.
-                        (
-                            "3   Season",
-                            season_mode::menu_status(settings),
-                            MenuAction::StartSeason,
-                        ),
-                    ] {
-                        let row = rows.next().expect("unbounded row counter");
-                        let on = focused(row);
-                        // A container, not a bare Text: the tile's padding
-                        // and accent edge need a box of their own.
-                        panel
-                            .spawn((
-                                Button,
-                                action,
-                                row,
-                                Node {
-                                    align_self: AlignSelf::Stretch,
-                                    flex_direction: FlexDirection::Column,
-                                    padding: UiRect {
-                                        left: Val::Px(14.0),
-                                        right: Val::Px(12.0),
-                                        top: Val::Px(3.0),
-                                        bottom: Val::Px(6.0),
-                                    },
-                                    margin: UiRect::bottom(Val::Px(5.0)),
-                                    border: UiRect::left(Val::Px(5.0)),
-                                    border_radius: BorderRadius::all(Val::Px(4.0)),
-                                    ..default()
-                                },
-                                BackgroundColor(if on {
-                                    ui.accent
-                                } else {
-                                    Color::srgba(1.0, 1.0, 1.0, 0.07)
-                                }),
-                                BorderColor::all(if on {
-                                    ui.text_primary
-                                } else {
-                                    ui.accent.with_alpha(0.55)
-                                }),
-                            ))
-                            .with_children(|tile| {
-                                tile.spawn((
-                                    Text::new(row_label(line, on, device)),
-                                    display.at(28.0),
-                                    TextColor(if on { ink } else { ui.text_primary }),
-                                ));
-                                tile.spawn((
-                                    Text::new(subtitle),
-                                    TextFont {
-                                        font_size: 13.0,
-                                        ..default()
-                                    },
-                                    TextColor(if on { ink.with_alpha(0.8) } else { ui.text_dim }),
-                                ));
-                            });
-                    }
-
-                    // ── Game setup: compact option rows ──
-                    panel.spawn((
-                        Text::new("GAME SETUP"),
-                        display.at(19.0),
-                        TextColor(ui.text_dim),
-                        Node {
-                            margin: UiRect {
-                                top: Val::Px(8.0),
-                                bottom: Val::Px(3.0),
-                                ..default()
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Stretch,
+                            flex_shrink: 0.0,
+                            width: if fit.wide {
+                                Val::Px(PANEL_WIDTH_PX - 52.0)
+                            } else {
+                                Val::Auto
                             },
                             ..default()
-                        },
-                    ));
-                    for (label, value, action) in [
-                        (
-                            "F   Field",
-                            config.variant.label().to_string(),
-                            MenuAction::Cycle(CycleAction::Field),
-                        ),
-                        (
-                            "I   Innings",
-                            config.innings.to_string(),
-                            MenuAction::Cycle(CycleAction::Innings),
-                        ),
-                        (
-                            "W   Weather",
-                            settings.weather.label().to_string(),
-                            MenuAction::Cycle(CycleAction::Weather),
-                        ),
-                        (
-                            "N   Time of day",
-                            settings.time_of_day.label().to_string(),
-                            MenuAction::Cycle(CycleAction::TimeOfDay),
-                        ),
-                        (
-                            "O   Fences",
-                            settings.fences.label().to_string(),
-                            MenuAction::Cycle(CycleAction::Fences),
-                        ),
-                        (
-                            "T   Theme",
-                            config.theme.label().to_string(),
-                            MenuAction::Cycle(CycleAction::Theme),
-                        ),
-                        (
-                            "D   CPU difficulty",
-                            settings.difficulty.label().to_string(),
-                            MenuAction::Cycle(CycleAction::Difficulty),
-                        ),
-                        (
-                            "G   Touch swing",
-                            settings.touch_scheme.label().to_string(),
-                            MenuAction::Cycle(CycleAction::Touch),
-                        ),
-                        (
-                            "L   Season length",
-                            format!("{} games", settings.season_length),
-                            MenuAction::Cycle(CycleAction::SeasonLength),
-                        ),
-                        ("S   Settings", "open".to_string(), MenuAction::OpenSettings),
-                    ] {
-                        let row = rows.next().expect("unbounded row counter");
-                        let on = focused(row);
-                        // Left/Right step an option, so a focused one shows
-                        // the arrows; Settings only opens.
-                        let arrows = on && matches!(action, MenuAction::Cycle(_));
-                        panel
-                            .spawn((Button, action, row, row_node(on, ui)))
-                            .with_children(|r| {
-                                r.spawn((
-                                    Text::new(row_label(label, on, device)),
-                                    TextFont {
-                                        font_size: OPTION_FONT_PX,
-                                        ..default()
-                                    },
-                                    TextColor(if on { ui.text_primary } else { ui.text_dim }),
-                                ));
-                                r.spawn((
-                                    Text::new(""),
-                                    TextFont {
-                                        font_size: OPTION_FONT_PX,
-                                        ..default()
-                                    },
-                                ))
-                                .with_children(|v| {
-                                    let arrow = |s: &str| {
-                                        (
-                                            TextSpan::new(if arrows { s } else { "" }),
-                                            TextFont {
-                                                font_size: OPTION_FONT_PX,
-                                                ..default()
-                                            },
-                                            TextColor(ui.text_dim),
-                                        )
-                                    };
-                                    v.spawn(arrow("< "));
-                                    v.spawn((
-                                        TextSpan::new(value),
-                                        TextFont {
-                                            font_size: OPTION_FONT_PX,
+                        })
+                        .with_children(|panel| {
+                            // ── Logo ──
+                            panel.spawn((
+                                Text::new("BREAKNECK"),
+                                display.at(64.0),
+                                TextColor(ui.accent),
+                                TextShadow {
+                                    offset: Vec2::new(3.0, 4.0),
+                                    color: Color::srgba(0.0, 0.0, 0.0, 0.7),
+                                },
+                                Node {
+                                    margin: UiRect::bottom(Val::Px(-12.0)),
+                                    ..default()
+                                },
+                            ));
+                            panel
+                                .spawn(Node {
+                                    flex_direction: FlexDirection::Row,
+                                    align_items: AlignItems::Center,
+                                    column_gap: Val::Px(10.0),
+                                    margin: UiRect::bottom(Val::Px(14.0)),
+                                    ..default()
+                                })
+                                .with_children(|line| {
+                                    line.spawn((
+                                        Text::new("BASEBALL"),
+                                        display.at(30.0),
+                                        TextColor(ui.text_primary),
+                                    ));
+                                    line.spawn((
+                                        Node {
+                                            flex_grow: 1.0,
+                                            height: Val::Px(3.0),
                                             ..default()
                                         },
-                                        TextColor(ui.accent),
+                                        BackgroundColor(ui.accent),
                                     ));
-                                    v.spawn(arrow(" >"));
                                 });
-                            });
-                    }
 
-                    // ── Foot: who is connected, and this device's controls ──
-                    panel.spawn(Node {
-                        flex_grow: 1.0,
-                        min_height: Val::Px(8.0),
-                        ..default()
-                    });
-                    panel.spawn((
-                        ControllerStatus,
-                        Text::new(""),
-                        TextFont {
-                            font_size: 12.0,
+                            // ── The ways to play: large tiles ──
+                            for (line, subtitle, action) in [
+                                (
+                                    "1   One Player",
+                                    "vs the CPU".to_string(),
+                                    MenuAction::Start(GameMode::OnePlayer),
+                                ),
+                                (
+                                    "2   Two Players",
+                                    "head to head on one screen".to_string(),
+                                    MenuAction::Start(GameMode::TwoPlayers),
+                                ),
+                                // The season tile carries the stored season's
+                                // progress as its subtitle.
+                                (
+                                    "3   Season",
+                                    season_mode::menu_status(settings),
+                                    MenuAction::StartSeason,
+                                ),
+                            ] {
+                                let row = rows.next().expect("unbounded row counter");
+                                let on = focused(row);
+                                // A container, not a bare Text: the tile's padding
+                                // and accent edge need a box of their own.
+                                panel
+                                    .spawn((
+                                        Button,
+                                        action,
+                                        row,
+                                        Node {
+                                            align_self: AlignSelf::Stretch,
+                                            flex_direction: FlexDirection::Column,
+                                            justify_content: JustifyContent::Center,
+                                            min_height: Val::Px(fit.tile_min_px),
+                                            padding: UiRect {
+                                                left: Val::Px(14.0),
+                                                right: Val::Px(12.0),
+                                                top: Val::Px(3.0),
+                                                bottom: Val::Px(6.0),
+                                            },
+                                            margin: UiRect::bottom(Val::Px(5.0)),
+                                            border: UiRect::left(Val::Px(5.0)),
+                                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                                            ..default()
+                                        },
+                                        BackgroundColor(if on {
+                                            ui.accent
+                                        } else {
+                                            Color::srgba(1.0, 1.0, 1.0, 0.07)
+                                        }),
+                                        BorderColor::all(if on {
+                                            ui.text_primary
+                                        } else {
+                                            ui.accent.with_alpha(0.55)
+                                        }),
+                                    ))
+                                    .with_children(|tile| {
+                                        tile.spawn((
+                                            Text::new(row_label(line, on, device)),
+                                            display.at(fit.tile_font_px),
+                                            TextColor(if on { ink } else { ui.text_primary }),
+                                        ));
+                                        tile.spawn((
+                                            Text::new(subtitle),
+                                            TextFont {
+                                                font_size: fit.small_font_px,
+                                                ..default()
+                                            },
+                                            TextColor(if on {
+                                                ink.with_alpha(0.8)
+                                            } else {
+                                                ui.text_dim
+                                            }),
+                                        ));
+                                    });
+                            }
+                        });
+                    panel
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Stretch,
+                            flex_grow: 1.0,
+                            flex_basis: Val::Px(0.0),
+                            min_width: Val::Px(0.0),
                             ..default()
-                        },
-                        TextColor(ui.count_ball),
-                        Node {
-                            margin: UiRect::bottom(Val::Px(4.0)),
-                            ..default()
-                        },
-                    ));
-                    panel.spawn((
-                        Text::new(controls_hint(device)),
-                        TextFont {
-                            // Primary ink, not dim: this block is the only
-                            // place the controls are documented before play
-                            // (TODO 75).
-                            font_size: 12.0,
-                            ..default()
-                        },
-                        TextColor(ui.text_primary.with_alpha(0.85)),
-                        TextLayout::new_with_justify(Justify::Left),
-                    ));
+                        })
+                        .with_children(|panel| {
+                            // ── Game setup: compact option rows ──
+                            panel.spawn((
+                                Text::new("GAME SETUP"),
+                                display.at(19.0),
+                                TextColor(ui.text_dim),
+                                Node {
+                                    margin: UiRect {
+                                        top: Val::Px(8.0),
+                                        bottom: Val::Px(3.0),
+                                        ..default()
+                                    },
+                                    ..default()
+                                },
+                            ));
+                            let options = [
+                                (
+                                    "F   Field",
+                                    config.variant.label().to_string(),
+                                    MenuAction::Cycle(CycleAction::Field),
+                                ),
+                                (
+                                    "I   Innings",
+                                    config.innings.to_string(),
+                                    MenuAction::Cycle(CycleAction::Innings),
+                                ),
+                                (
+                                    "W   Weather",
+                                    settings.weather.label().to_string(),
+                                    MenuAction::Cycle(CycleAction::Weather),
+                                ),
+                                (
+                                    "N   Time of day",
+                                    settings.time_of_day.label().to_string(),
+                                    MenuAction::Cycle(CycleAction::TimeOfDay),
+                                ),
+                                (
+                                    "O   Fences",
+                                    settings.fences.label().to_string(),
+                                    MenuAction::Cycle(CycleAction::Fences),
+                                ),
+                                (
+                                    "T   Theme",
+                                    config.theme.label().to_string(),
+                                    MenuAction::Cycle(CycleAction::Theme),
+                                ),
+                                (
+                                    "D   CPU difficulty",
+                                    settings.difficulty.label().to_string(),
+                                    MenuAction::Cycle(CycleAction::Difficulty),
+                                ),
+                                (
+                                    "G   Touch swing",
+                                    settings.touch_scheme.label().to_string(),
+                                    MenuAction::Cycle(CycleAction::Touch),
+                                ),
+                                (
+                                    "L   Season length",
+                                    format!("{} games", settings.season_length),
+                                    MenuAction::Cycle(CycleAction::SeasonLength),
+                                ),
+                                ("S   Settings", "open".to_string(), MenuAction::OpenSettings),
+                            ];
+                            // The rows' box: one column, or two on a wide phone.
+                            panel
+                                .spawn(Node {
+                                    align_self: AlignSelf::Stretch,
+                                    flex_direction: if fit.wide {
+                                        FlexDirection::Row
+                                    } else {
+                                        FlexDirection::Column
+                                    },
+                                    flex_wrap: if fit.wide {
+                                        FlexWrap::Wrap
+                                    } else {
+                                        FlexWrap::NoWrap
+                                    },
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    ..default()
+                                })
+                                .with_children(|panel| {
+                                    for (label, value, action) in options {
+                                        let row = rows.next().expect("unbounded row counter");
+                                        let on = focused(row);
+                                        // Left/Right step an option, so a focused one shows
+                                        // the arrows; Settings only opens.
+                                        let arrows = on && matches!(action, MenuAction::Cycle(_));
+                                        panel
+                                            .spawn((Button, action, row, row_node(on, ui, fit)))
+                                            .with_children(|r| {
+                                                r.spawn((
+                                                    Text::new(row_label(label, on, device)),
+                                                    TextFont {
+                                                        font_size: fit.option_font_px,
+                                                        ..default()
+                                                    },
+                                                    TextColor(if on {
+                                                        ui.text_primary
+                                                    } else {
+                                                        ui.text_dim
+                                                    }),
+                                                ));
+                                                r.spawn((
+                                                    Text::new(""),
+                                                    TextFont {
+                                                        font_size: fit.option_font_px,
+                                                        ..default()
+                                                    },
+                                                ))
+                                                .with_children(|v| {
+                                                    let arrow = |s: &str| {
+                                                        (
+                                                            TextSpan::new(if arrows {
+                                                                s
+                                                            } else {
+                                                                ""
+                                                            }),
+                                                            TextFont {
+                                                                font_size: fit.option_font_px,
+                                                                ..default()
+                                                            },
+                                                            TextColor(ui.text_dim),
+                                                        )
+                                                    };
+                                                    v.spawn(arrow("< "));
+                                                    v.spawn((
+                                                        TextSpan::new(value),
+                                                        TextFont {
+                                                            font_size: fit.option_font_px,
+                                                            ..default()
+                                                        },
+                                                        TextColor(ui.accent),
+                                                    ));
+                                                    v.spawn(arrow(" >"));
+                                                });
+                                            });
+                                    }
+                                });
+
+                            // ── Foot: who is connected, and this device's controls ──
+                            panel.spawn(Node {
+                                flex_grow: 1.0,
+                                min_height: Val::Px(8.0),
+                                ..default()
+                            });
+                            panel.spawn((
+                                ControllerStatus,
+                                Text::new(""),
+                                TextFont {
+                                    font_size: fit.small_font_px.min(16.0),
+                                    ..default()
+                                },
+                                TextColor(ui.count_ball),
+                                Node {
+                                    margin: UiRect::bottom(Val::Px(4.0)),
+                                    ..default()
+                                },
+                            ));
+                            panel.spawn((
+                                Text::new(controls_hint(device)),
+                                TextFont {
+                                    // Primary ink, not dim: this block is the only
+                                    // place the controls are documented before play
+                                    // (TODO 75).
+                                    font_size: fit.small_font_px.min(16.0),
+                                    ..default()
+                                },
+                                TextColor(ui.text_primary.with_alpha(0.85)),
+                                TextLayout::new_with_justify(Justify::Left),
+                            ));
+                        });
                 });
 
             version_tag(screen, ui);
@@ -512,6 +586,83 @@ const PANEL_WIDTH_PX: f32 = 480.0;
 const PANEL_ALPHA: f32 = 0.86;
 /// The option rows' type size.
 const OPTION_FONT_PX: f32 = 15.0;
+
+/// How big a finger's target should be, in the page's own (CSS) pixels:
+/// the 44 pt that phone guidelines ask for.
+const THUMB_PX: f32 = 44.0;
+
+/// The sizes the menu is built at. A mouse, keyboard or pad gets the
+/// compact authored list. A touchscreen gets rows a thumb can hit: the
+/// whole UI is scaled down to fit a phone (`ui::fit_scale`, as low as half
+/// size), so the compact rows came out 13 px tall on a phone held sideways
+/// and 20 px upright. On touch the rows are sized back up by that scale,
+/// as far as the screen has room for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MenuFit {
+    /// A phone on its side: the panel takes the whole screen, the setup
+    /// list runs in two columns.
+    pub wide: bool,
+    /// Least height of a setup row (UI px; 0 = as small as its text).
+    pub row_min_px: f32,
+    pub option_font_px: f32,
+    /// Least height of a way-to-play tile.
+    pub tile_min_px: f32,
+    pub tile_font_px: f32,
+    /// Tile subtitles and the foot.
+    pub small_font_px: f32,
+}
+
+impl Default for MenuFit {
+    fn default() -> Self {
+        Self {
+            wide: false,
+            row_min_px: 0.0,
+            option_font_px: OPTION_FONT_PX,
+            tile_min_px: 0.0,
+            tile_font_px: 28.0,
+            small_font_px: 13.0,
+        }
+    }
+}
+
+/// The setup list's length, for fitting it to a screen.
+const SETUP_ROWS: f32 = 10.0;
+
+/// The menu's sizes for `device` on a window of `window` logical pixels at
+/// UI scale `scale`.
+pub(crate) fn menu_fit(device: ActiveDevice, window: Vec2, scale: f32) -> MenuFit {
+    if device != ActiveDevice::Touch || scale <= 0.0 || window.min_element() <= 0.0 {
+        return MenuFit::default();
+    }
+    // The screen in UI pixels, and a thumb in them.
+    let canvas = window / scale;
+    let thumb = THUMB_PX / scale;
+    // (A tablet on its side is not shrunk: it keeps the side panel and the
+    // park beside it.)
+    let wide = canvas.x > canvas.y && scale < 0.9;
+    // What the rest of the panel needs (logo, tiles, heading, foot), and
+    // how many rows stand on top of each other.
+    let (reserved, stacked) = if wide {
+        (190.0, SETUP_ROWS / 2.0)
+    } else {
+        (450.0, SETUP_ROWS)
+    };
+    let row_min_px = ((canvas.y - reserved) / stacked).clamp(OPTION_FONT_PX * 2.0, thumb);
+    MenuFit {
+        wide,
+        row_min_px,
+        option_font_px: (15.0 / scale)
+            .min(row_min_px * 0.5)
+            .clamp(OPTION_FONT_PX, 24.0),
+        tile_min_px: if wide {
+            ((canvas.y - 170.0) / 3.0 - 5.0).min(thumb * 1.2).max(56.0)
+        } else {
+            64.0
+        },
+        tile_font_px: if wide { 34.0 } else { 28.0 },
+        small_font_px: (11.0 / scale).clamp(13.0, 20.0),
+    }
+}
 
 /// The full-screen root both title trees hang from: a light veil over the
 /// park, so the panel and logo read on any sky.
@@ -632,10 +783,18 @@ fn press_start_label(device: ActiveDevice) -> &'static str {
 /// lands on the nearest row instead of a dead gap — on a phone the rows
 /// are only a few millimetres tall. The focused row is lit with an accent
 /// edge.
-fn row_node(focused: bool, ui: &crate::game::theme::UiTheme) -> impl Bundle {
+fn row_node(focused: bool, ui: &crate::game::theme::UiTheme, fit: MenuFit) -> impl Bundle {
     (
         Node {
             align_self: AlignSelf::Stretch,
+            // Two columns on a wide phone (the gap between them is the
+            // space the pair leaves).
+            width: if fit.wide {
+                Val::Percent(49.0)
+            } else {
+                Val::Auto
+            },
+            min_height: Val::Px(fit.row_min_px),
             flex_direction: FlexDirection::Row,
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
@@ -791,8 +950,19 @@ fn rebuild_menu_on_change(
     device: Res<ActiveDevice>,
     splash: Res<TitleSplash>,
     display: Res<DisplayFont>,
+    (ui_scale, windows): (
+        Res<UiScale>,
+        Query<&Window, With<bevy::window::PrimaryWindow>>,
+    ),
+    mut built_fit: Local<Option<MenuFit>>,
     mut commands: Commands,
 ) {
+    // The sizes for this screen: a turned phone or a resized window is a
+    // rebuild like any displayed value.
+    let fit = windows.single().map_or_else(
+        |_| MenuFit::default(),
+        |w| menu_fit(*device, w.size(), ui_scale.0),
+    );
     // The missing-tree build is unconditional — even a pending transition
     // must not suppress it (a bailed/re-decided launch would otherwise
     // leave a blank screen with ticks already advanced past the changes,
@@ -809,10 +979,12 @@ fn rebuild_menu_on_change(
                 || cursor.is_changed()
                 || device.is_changed()
                 || splash.is_changed()
-                || display.is_changed()))
+                || display.is_changed()
+                || *built_fit != Some(fit)))
     {
         return;
     }
+    *built_fit = Some(fit);
     crate::game::despawn_all(&mut commands, &menu_q);
     build_menu(
         &mut commands,
@@ -823,6 +995,7 @@ fn rebuild_menu_on_change(
         *device,
         splash.up,
         &display,
+        fit,
     );
 }
 

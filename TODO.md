@@ -345,8 +345,9 @@ ship-blockers shipped in TADA 110; these remain.
     explained differently in the legend, the pause dialog and the prompt.
 115. [ ] polish banners — PERFECT! fires on routine outs; the game-over screen is bare (no line
     score or MVP).
-116. [ ] nice pace — The wipe plays before every batter; the contact prompt has no backing plate;
-    the pickoff shot is framed too wide.
-117. [ ] nice menus — 1P pause board lists the CPU's lineup; the GRAPHICS row wraps; a "1" press
-    was once ignored at the menu; a click on the title card skips the menu.
+116. [ ] nice pace — The wipe plays before every batter; the pickoff shot is framed too wide.
+    (The contact stamp, pitch speed and steal prompt got backing plates 2027-01-01: `hud::TextPlate`.)
+117. [ ] nice menus — the GRAPHICS row wraps; a "1" press was once ignored at the menu; a click
+    on the title card skips the menu. (The 1P pause now opens on the human side's lineup:
+    `subs::managing_team`, 2027-01-01.)
 118. [ ] nice balance — CPU pitchers walk a lot in short games (check BB% in `balance_sim`).
