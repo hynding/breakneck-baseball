@@ -84,7 +84,8 @@ fn pulled_liner_predicts_foul_forward() {
 
 #[test]
 fn batter_runs_on_organic_cpu_contacts() {
-    let mut app = headless_app();
+    // Whole-game harness: a CPU-vs-CPU stretch, timed in virtual seconds.
+    let mut app = common::whole_game_app();
     start_matrix_game(
         &mut app,
         MatrixMode::CpuVsCpu,

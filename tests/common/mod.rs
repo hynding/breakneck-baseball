@@ -97,6 +97,37 @@ pub fn deterministic_headless_app() -> App {
     })
 }
 
+/// Step for [`whole_game_app`]: the balance sim's 1/100 s (`SIM_DT` in
+/// `tests/balance_sim.rs`). The shipping game runs at ~60 Hz, so this is still
+/// finer than a real player sees, at 2.4x fewer frames than [`DT`].
+pub const WHOLE_GAME_DT: f64 = 1.0 / 100.0;
+
+/// The harness for e2e probes that play whole CPU-vs-CPU games and assert on
+/// what happens along the way rather than on scripted frame timing: the
+/// balance sim's shape. Single-threaded and deterministic (see
+/// [`deterministic_headless_app`]), no bone sampling
+/// ([`HeadlessConfig::skip_skeletal_sampling`]), and a [`WHOLE_GAME_DT`] step.
+///
+/// Why: under the default harness a whole game's length is a dice roll (the
+/// multi-threaded executor breaks ordering ties differently each run, and a
+/// tied one-inning game goes to extras), so `replay::a_cpu_game_with_every_replay_finishes`
+/// ran anywhere from 15 to 17+ min and brushed nextest's 20 min kill. On this
+/// harness it plays the same game every run, in ~30 s on 4 cores (measured
+/// 2027-01-01). A suite that scripts swings against the ball's position at
+/// 240 Hz, or asserts on bone poses, must stay on [`headless_app`].
+#[allow(dead_code)]
+pub fn whole_game_app() -> App {
+    let mut app = headless_app_with(HeadlessConfig {
+        single_threaded: true,
+        skip_skeletal_sampling: true,
+        ..Default::default()
+    });
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+        WHOLE_GAME_DT,
+    )));
+    app
+}
+
 /// [`deterministic_headless_app`] with a custom `tracing` layer installed by
 /// `LogPlugin` — the seam the profiling probe uses to time every span.
 #[allow(dead_code)]

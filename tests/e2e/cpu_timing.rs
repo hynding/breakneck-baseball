@@ -33,7 +33,7 @@ use breakneck_baseball::game::rules::ContactQuality;
 use breakneck_baseball::game::variant::Ruleset;
 use breakneck_baseball::game::{GameState, ScoreBoard, Team};
 
-use common::{DriveGame, headless_app, run_until, start_game};
+use common::{DriveGame, run_until, start_game, whole_game_app};
 
 /// A forced spread decoupled from the tuned default: with `foul_ms` forced
 /// to 140 ms below, this comfortably spans Perfect/Solid/FoulTip so the
@@ -101,7 +101,9 @@ fn capture(mut ev: MessageReader<ContactEvent>, mut qualities: ResMut<Qualities>
 
 #[test]
 fn cpu_batters_swing_with_varied_timing() {
-    let mut app = headless_app();
+    // Whole-game harness: the CPU times its own swings, nothing here is
+    // scripted against the ball's frame-by-frame position.
+    let mut app = whole_game_app();
     app.init_resource::<PitchCount>();
     app.init_resource::<Qualities>();
     app.add_systems(DriveGame, (drive, capture));

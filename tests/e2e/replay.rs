@@ -281,7 +281,8 @@ fn replays_off_means_none() {
 /// leaves the gameplay clock running.
 #[test]
 fn a_cpu_game_with_every_replay_finishes() {
-    let mut app = headless_app();
+    // Whole-game harness: same game every run, ~30 s instead of 15+ min.
+    let mut app = common::whole_game_app();
     tap_key(&mut app, KeyCode::KeyI); // 9 innings -> 1
     start_game(&mut app, KeyCode::Digit1);
     *app.world_mut().resource_mut::<Controllers>() = Controllers {
