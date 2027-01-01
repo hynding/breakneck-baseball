@@ -1,9 +1,13 @@
 //! Baseball physics — the ball entity and all systems that act on it.
 //!
 //! The ball is a dynamic Rapier rigid body with realistic restitution and
-//! friction coefficients, plus aerodynamic drag and Magnus lift applied once
-//! per frame (Rapier then integrates the whole frame in substeps; see
-//! `physics_clock`).
+//! friction coefficients. A pitch or a batted ball in free flight flies on
+//! the flight model's own fixed clock ([`fly_on_clock`], the same
+//! `rules::flight_step` every prediction integrates), so it takes the same
+//! path at any frame rate; Rapier takes the ball back at its first touch.
+//! Everything else in the air (throws, bounces, rolls) gets aerodynamic drag
+//! and Magnus lift once per frame (Rapier integrates the whole frame in
+//! substeps; see `physics_clock`).
 //!
 //! **Key constants** (official MLB baseball):
 //! - Diameter: 2.9 – 3.0 in  ≈ **0.074 m** (radius ≈ 0.037 m)
@@ -56,12 +60,65 @@ pub struct Batted;
 
 /// Same, mutable, plus whether it was hit ([`Batted`]) — used by the
 /// per-tick aerodynamics systems.
-type FlyingBallMut<'w, 's> = Query<
+type FlyingBallMut<'w, 's> =
+    Query<'w, 's, (&'static Transform, &'static mut Velocity, Has<Batted>), FreeBall>;
+
+/// A ball in the air that isn't on the flight clock ([`Aloft`]): a throw,
+/// a bounce, a roll — the per-frame aerodynamics act on it.
+type FreeBall = (With<Baseball>, With<InFlight>, Without<Aloft>);
+
+/// A pitch or batted ball on the flight clock ([`fly_on_clock`]): the two
+/// fixed flight steps around the ball's present moment, and what the ball's
+/// pose should read after this frame's physics step. Anything else that
+/// moves the ball (a catch, a carry, a carom, a reset) shows up as a pose
+/// that doesn't match, and the ball goes back to plain physics.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Aloft {
+    prev: crate::game::rules::FlightState,
+    next: crate::game::rules::FlightState,
+    /// Seconds `next` is ahead of the ball's present moment, in `[0, step)`.
+    ahead: f32,
+    /// The pose (position, velocity) set for the end of the last frame.
+    expect: Option<(Vec3, Vec3)>,
+}
+
+impl Aloft {
+    /// A flight starting from `pos` at `vel` with `spin`.
+    pub fn launch(pos: Vec3, vel: Vec3, spin: Vec3) -> Self {
+        let state = crate::game::rules::FlightState { pos, vel, spin };
+        Self {
+            prev: state,
+            next: state,
+            ahead: 0.0,
+            expect: None,
+        }
+    }
+}
+
+/// The ball on the flight clock, with what [`fly_on_clock`] sets on it.
+type AloftBalls<'w, 's> = Query<
     'w,
     's,
-    (&'static Transform, &'static mut Velocity, Has<Batted>),
-    (With<Baseball>, With<InFlight>),
+    (
+        Entity,
+        &'static mut Transform,
+        &'static mut Velocity,
+        &'static mut GravityScale,
+        &'static mut Aloft,
+        Has<Batted>,
+        Has<InFlight>,
+    ),
+    With<Baseball>,
 >;
+
+/// Below this height the flight clock hands the ball back to physics: the
+/// ground is near, and bounces and rolls are Rapier's.
+const ALOFT_FLOOR: f32 = BALL_RADIUS * 3.0;
+
+/// How far the ball's pose may drift from what the flight clock set before
+/// it counts as moved by something else (Rapier's float round-off is far
+/// below this).
+const ALOFT_SLACK: f32 = 1e-3;
 
 // ── Events ────────────────────────────────────────────────────────────────────
 /// Fired when a pitch is thrown. Carries the initial world-space velocity and
@@ -142,6 +199,7 @@ impl Plugin for BallPlugin {
                 (
                     apply_pitch,
                     apply_hit,
+                    fly_on_clock,
                     apply_drag,
                     apply_magnus,
                     detect_wall_bang,
@@ -187,6 +245,7 @@ fn spawn_ball(
         RigidBody::Dynamic,
         Collider::ball(BALL_RADIUS),
         Velocity::zero(),
+        GravityScale(1.0),
         // Accurate coefficient of restitution for a baseball.
         Restitution {
             coefficient: 0.55,
@@ -231,7 +290,13 @@ fn apply_pitch(
             }
             vel.linvel = event.velocity;
             vel.angvel = event.spin;
-            commands.entity(entity).insert(InFlight).remove::<Batted>();
+            commands
+                .entity(entity)
+                .insert((
+                    InFlight,
+                    Aloft::launch(tf.translation, event.velocity, event.spin),
+                ))
+                .remove::<Batted>();
         }
     }
 }
@@ -240,15 +305,75 @@ fn apply_pitch(
 /// in-flight marker active.
 fn apply_hit(
     mut events: MessageReader<HitEvent>,
-    mut query: Query<(Entity, &mut Velocity), With<Baseball>>,
+    mut query: Query<(Entity, &mut Velocity, &Transform), With<Baseball>>,
     mut commands: Commands,
 ) {
     for event in events.read() {
-        for (entity, mut vel) in &mut query {
+        for (entity, mut vel, tf) in &mut query {
             vel.linvel = event.velocity;
             vel.angvel = crate::game::rules::hit_spin(event.velocity);
-            commands.entity(entity).insert((InFlight, Batted));
+            commands.entity(entity).insert((
+                InFlight,
+                Batted,
+                Aloft::launch(tf.translation, vel.linvel, vel.angvel),
+            ));
         }
+    }
+}
+
+/// Flies a pitch or batted ball on the flight model's fixed clock.
+///
+/// The flight is advanced in whole [`crate::game::rules::FLIGHT_STEP_SECS`]
+/// steps of [`crate::game::rules::flight_step`] — the integrator every
+/// landing prediction runs — and the ball is placed on that path at this
+/// frame's end: its velocity is the path's, gravity is off, and its start
+/// is nudged (by about a millimetre) so Rapier's step of `velocity × dt`
+/// lands it exactly there. Rapier still sweeps it, so walls and houses
+/// still stop it. The frame rate only picks which moments of the one
+/// flight are drawn.
+///
+/// The ball goes back to plain physics (gravity on, [`apply_drag`] and
+/// [`apply_magnus`] per frame) when it nears the ground, when it leaves
+/// flight, or when its pose isn't the one set last frame — a carom, a
+/// catch, a carry or a reset moved it.
+fn fly_on_clock(
+    mut balls: AloftBalls,
+    time: Res<Time>,
+    wind: Res<crate::game::rules::Wind>,
+    mut commands: Commands,
+) {
+    use crate::game::rules::{FLIGHT_STEP_SECS, flight_step};
+    let dt = time.delta_secs();
+    for (entity, mut tf, mut vel, mut gravity, mut aloft, batted, flying) in &mut balls {
+        let moved = aloft.expect.is_some_and(|(pos, v)| {
+            tf.translation.distance(pos) > ALOFT_SLACK || vel.linvel.distance(v) > ALOFT_SLACK
+        });
+        if !flying || moved {
+            gravity.0 = 1.0;
+            commands.entity(entity).remove::<Aloft>();
+            continue;
+        }
+        let wind = if batted { wind.0 } else { Vec3::ZERO };
+        aloft.ahead -= dt;
+        while aloft.ahead < 0.0 {
+            aloft.prev = aloft.next;
+            aloft.next = flight_step(aloft.next, BALL_DRAG_FACTOR, MAGNUS_FACTOR, wind);
+            aloft.ahead += FLIGHT_STEP_SECS;
+        }
+        let f = 1.0 - aloft.ahead / FLIGHT_STEP_SECS;
+        let pos = aloft.prev.pos.lerp(aloft.next.pos, f);
+        if pos.y < ALOFT_FLOOR {
+            // Let physics bring it down from here, at its true speed.
+            gravity.0 = 1.0;
+            commands.entity(entity).remove::<Aloft>();
+            continue;
+        }
+        let v = aloft.prev.vel.lerp(aloft.next.vel, f);
+        tf.translation = pos - v * dt;
+        vel.linvel = v;
+        vel.angvel = aloft.prev.spin.lerp(aloft.next.spin, f);
+        gravity.0 = 0.0;
+        aloft.expect = Some((pos, v));
     }
 }
 
@@ -274,7 +399,7 @@ fn apply_drag(mut query: FlyingBallMut, time: Res<Time>, wind: Res<crate::game::
         // Rolling resistance: once the ball is down and barely bouncing,
         // bleed horizontal speed so grounders die instead of rolling forever.
         if transform.translation.y < BALL_RADIUS * 3.0 && vel.linvel.y.abs() < 1.0 {
-            let f = (1.0 - 1.6 * dt).max(0.0);
+            let f = (-1.6 * dt).exp();
             vel.linvel.x *= f;
             vel.linvel.z *= f;
         }
@@ -283,10 +408,7 @@ fn apply_drag(mut query: FlyingBallMut, time: Res<Time>, wind: Res<crate::game::
 
 /// Magnus effect: spin bends flight. Backspin rides, topspin dives, sidespin
 /// tails — this is what makes a curveball a curveball.
-fn apply_magnus(
-    mut query: Query<&mut Velocity, (With<Baseball>, With<InFlight>)>,
-    time: Res<Time>,
-) {
+fn apply_magnus(mut query: Query<&mut Velocity, FreeBall>, time: Res<Time>) {
     let dt = time.delta_secs();
     for mut vel in &mut query {
         let angvel = vel.angvel;
