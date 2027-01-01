@@ -33,7 +33,7 @@ use breakneck_baseball::game::player::Fielder;
 use breakneck_baseball::game::variant::FieldSpec;
 use breakneck_baseball::game::{GameState, ScoreBoard};
 
-use common::{deterministic_headless_app, run_until, start_game};
+use common::{run_until, start_game, whole_game_app};
 
 /// A fielder this far (m) from his spot at delivery is "off his spot".
 const OFF_SPOT_M: f32 = 2.0;
@@ -44,7 +44,7 @@ const HOMEBOUND_M: f32 = 0.5;
 
 #[test]
 fn fielders_are_set_before_every_delivery() {
-    let mut app = deterministic_headless_app();
+    let mut app = whole_game_app();
     start_game(&mut app, KeyCode::Digit1);
     *app.world_mut().resource_mut::<Controllers>() = Controllers {
         home: InputSource::Cpu,

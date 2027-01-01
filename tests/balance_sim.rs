@@ -349,8 +349,56 @@ struct Aggregate {
     caught_stealing_per9: f64,
 }
 
+/// Plays games `0..n` on one worker thread per core and returns them in
+/// index order. Each game is its own single-threaded `App` whose noise is
+/// keyed on its index alone (`OFFSET_STRIDE_FRAMES`), so a game plays the
+/// same on any worker and the aggregate cannot depend on how many workers
+/// there are or which finished first. The apps share nothing mutable: Bevy's
+/// task pools are process-global but capped at one thread by the harness and
+/// idle under the single-threaded executor, and the game keeps no mutable
+/// statics. `BALANCE_SIM_THREADS=1` plays them one after another, as the sim
+/// did before 2027-01 (N=100 took ~11.5 min of the CI balance job).
+fn play_games(n: u32) -> Vec<GameStats> {
+    // The harness's one `set_var`, done before any worker exists.
+    common::isolate_settings_store();
+    let workers = std::env::var("BALANCE_SIM_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |p| p.get()))
+        .clamp(1, n.max(1) as usize);
+    let next = std::sync::atomic::AtomicU32::new(0);
+    let mut games: Vec<(u32, GameStats)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|w| {
+                let next = &next;
+                std::thread::Builder::new()
+                    .name(format!("balance-sim-{w}"))
+                    // A whole Bevy app per thread: room beyond the 2 MiB default.
+                    .stack_size(16 << 20)
+                    .spawn_scoped(scope, move || {
+                        let mut mine = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if i >= n {
+                                break mine;
+                            }
+                            mine.push((i, play_one_game(i)));
+                        }
+                    })
+                    .expect("spawn a balance-sim worker")
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a balance-sim game panicked"))
+            .collect()
+    });
+    games.sort_by_key(|(i, _)| *i);
+    games.into_iter().map(|(_, g)| g).collect()
+}
+
 fn run_sim(n: u32) -> Aggregate {
-    let games: Vec<GameStats> = (0..n).map(play_one_game).collect();
+    let games = play_games(n);
 
     let total_runs: u32 = games.iter().map(|g| g.home_runs + g.away_runs).sum();
     let total_pa: u32 = games.iter().map(|g| g.pa).sum();
@@ -597,8 +645,8 @@ fn assert_bands(agg: &Aggregate) {
     }
 }
 
-/// The quick local read: N=40 one-inning games against the same bands, ~1.5 min
-/// alone. N was 20 under the old multi-threaded harness; the single-threaded
+/// The quick local read: N=40 one-inning games against the same bands, ~2 min
+/// on 4 cores (one game per core at a time, see `play_games`; 7.7 min one after another). N was 20 under the old multi-threaded harness; the single-threaded
 /// app here runs the sim ~5× faster, so N rose to 40. CI does not run this one:
 /// it gates on `balance_sim_long` (N=100), because the sim is deterministic for
 /// a given binary and an N=40 mean within one game's swing of an edge fails on
@@ -612,7 +660,7 @@ fn balance_bands_hold() {
 /// The CI gate: N=100 for a tighter aggregate (one chaotic game moves the mean
 /// 2.5× less than at N=40). Ignored by default so a local `cargo test` stays
 /// quick; run it with `cargo nextest run --test balance_sim --run-ignored only`
-/// (or `cargo test --test balance_sim -- --ignored`), ~5 min on 4 cores.
+/// (or `cargo test --test balance_sim -- --ignored`), ~4.5 min on 4 cores.
 #[test]
 #[ignore]
 fn balance_sim_long() {

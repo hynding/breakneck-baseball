@@ -99,8 +99,10 @@ jobs:
   # deterministic for a given binary, so an N=40 read that lands within one
   # game's swing of an edge fails every re-run (PR #27: BABIP .370 vs .365 on
   # two different CPUs, byte-identical output); at N=100 one chaotic game
-  # moves the mean 2.5x less. ~8 min single-threaded on the 2-core runner,
-  # in parallel with the test job, so it stays off the critical path.
+  # moves the mean 2.5x less. The games run one per core (`play_games` in
+  # tests/balance_sim.rs), with results identical to one after another: the
+  # sim step was ~11.5 min serial on the 4-core runner (2026-12-31). It runs
+  # in parallel with the test job.
   balance:
     name: Balance sim (N=100)
     runs-on: ubuntu-latest

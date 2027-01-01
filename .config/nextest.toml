@@ -20,3 +20,24 @@ slow-timeout = { period = "300s", terminate-after = 4 }
 # the e2e suite rather than trailing it.
 filter = 'binary(balance_sim)'
 priority = 100
+
+[[profile.default.overrides]]
+# Then the slowest e2e tests (CI job log, 2026-12-31: 1-3.5 min each on the
+# 4-slot runner). nextest otherwise starts tests in name order, and on
+# 2026-12-31 the 15 min replay game started 10 min in and ran alone for the
+# last 10 while three slots sat idle. Starting the long ones first lets the
+# short tests fill in around them. Refresh this list from a CI log when a
+# test grows past ~1 min.
+filter = '''binary(e2e) & (
+    test(=batter_runs::batter_runs_on_organic_cpu_contacts)
+    | test(=replay::a_batter_runner_on_a_ball_in_the_gap_stays_on_the_field)
+    | test(=ball_possession::caught_ball_stays_with_the_fielder)
+    | test(=intro::each_later_half_opens_on_the_cutaway)
+    | test(=runner_cam::extra_base_hits_cut_ball_runner_then_bag)
+    | test(=yard_game::cpu_yard_games_play_to_the_end)
+    | test(=fielder_spots::fielders_are_set_before_every_delivery)
+    | test(=advanced_rules::hbp_steals_force_outs_and_hit_and_run)
+    | test(/^matrix::two_players_/)
+    | test(/^live_runners::/)
+)'''
+priority = 50
