@@ -181,6 +181,28 @@ fn strip_animation_targets(
     }
 }
 
+/// Points the settings store at a per-process temp file before
+/// `SettingsPlugin` loads it: a headless test must neither read the
+/// developer's real settings.json (their volume/batting-style choices would
+/// silently steer test behaviour) nor overwrite it when a test mutates
+/// `Settings` (the pause board's strike-zone toggle really persists). Default
+/// only: a test that set its own `BREAKNECK_SETTINGS_PATH` before booting (the
+/// seam e2e_settings reads back through) keeps it. Every headless app calls
+/// this; a harness that boots apps on its own threads (the balance sim) calls
+/// it first, so the one `set_var` happens before those threads exist.
+#[allow(dead_code)]
+pub fn isolate_settings_store() {
+    if std::env::var_os("BREAKNECK_SETTINGS_PATH").is_none() {
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe {
+            std::env::set_var(
+                "BREAKNECK_SETTINGS_PATH",
+                std::env::temp_dir().join(format!("bb-e2e-settings-{}.json", std::process::id())),
+            )
+        };
+    }
+}
+
 /// Builds the headless app from a [`HeadlessConfig`].
 #[allow(dead_code)]
 pub fn headless_app_with(cfg: HeadlessConfig) -> App {
@@ -193,22 +215,7 @@ fn build_headless_app(cfg: HeadlessConfig) -> App {
         log_layer,
         skip_skeletal_sampling,
     } = cfg;
-    // Isolate the settings store before `SettingsPlugin` loads it: a
-    // headless test must neither read the developer's real settings.json
-    // (their volume/batting-style choices would silently steer test
-    // behaviour) nor overwrite it when a test mutates `Settings` (the
-    // pause board's strike-zone toggle really persists). Default only: a
-    // test that set its own `BREAKNECK_SETTINGS_PATH` before booting (the
-    // seam e2e_settings reads back through) keeps it.
-    if std::env::var_os("BREAKNECK_SETTINGS_PATH").is_none() {
-        // FIXME: Audit that the environment access only happens in single-threaded code.
-        unsafe {
-            std::env::set_var(
-                "BREAKNECK_SETTINGS_PATH",
-                std::env::temp_dir().join(format!("bb-e2e-settings-{}.json", std::process::id())),
-            )
-        };
-    }
+    isolate_settings_store();
     let mut app = App::new();
     let default_plugins = DefaultPlugins
         // No window, no winit event loop, and no GPU at all: CI runners
